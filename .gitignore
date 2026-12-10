@@ -1,0 +1,6 @@
+claimflow-backend/target/
+claimflow-frontend/node_modules/
+claimflow-frontend/dist/
+.env
+.env.*
+!.env.example
