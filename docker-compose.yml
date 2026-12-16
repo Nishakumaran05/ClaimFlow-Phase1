@@ -4,16 +4,16 @@ services:
     container_name: claimflow-mysql-uq
     restart: unless-stopped
     environment:
-         MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-         MYSQL_DATABASE: ${MYSQL_DATABASE}
-         MYSQL_USER: ${MYSQL_USER}
-         MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-claimflow_root_uq}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-claimflow_db_uq}
+      MYSQL_USER: ${MYSQL_USER:-claimflow_user_uq}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-claimflow_pass_uq}
     ports:
       - "3355:3306"
     volumes:
       - mysql_data_uq:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${THISISFORROOTPASSWORD-UQ}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${MYSQL_ROOT_PASSWORD:-claimflow_root_uq}"]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -4,3 +4,6 @@ claimflow-frontend/dist/
 .env
 .env.*
 !.env.example
+*.csv
+!docs/*.csv
+data/
