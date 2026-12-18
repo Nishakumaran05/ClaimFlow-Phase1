@@ -1,6 +1,7 @@
 package ClaimFlow.claimflow_backend.service;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -9,6 +10,15 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PlanCsvLoaderUnitTest {
+
+    @Test
+    void seededBcryptHashesMatchExpectedPasswords() {
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+        assertThat(encoder.matches("Naveen@2026",
+                "$2a$10$xjVrLmJ5EKq.NGXyLu9cZuPDVfjOgDe3f9pH56RcrY0No/23HmVV2")).isTrue();
+        assertThat(encoder.matches("ClaimFlow@2026",
+                "$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom")).isTrue();
+    }
 
     @Test
     void parsesAllObservedCsvDateFormats() {

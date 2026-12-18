@@ -3,12 +3,15 @@ package ClaimFlow.claimflow_backend.web;
 import ClaimFlow.claimflow_backend.domain.Claim;
 import ClaimFlow.claimflow_backend.domain.Plan;
 import ClaimFlow.claimflow_backend.domain.PlanImportBatch;
+import ClaimFlow.claimflow_backend.domain.User;
 import ClaimFlow.claimflow_backend.repository.ClaimRepository;
 import ClaimFlow.claimflow_backend.repository.PlanRepository;
+import ClaimFlow.claimflow_backend.repository.UserRepository;
 import ClaimFlow.claimflow_backend.service.PlanCsvLoaderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,10 +28,24 @@ public class ClaimFlowController {
     private final PlanCsvLoaderService planCsvLoaderService;
     private final PlanRepository planRepository;
     private final ClaimRepository claimRepository;
+    private final UserRepository userRepository;
 
     @GetMapping("/health")
     public Map<String, String> health() {
         return Map.of("status", "UP", "service", "claimflow-backend");
+    }
+
+    @GetMapping("/auth/me")
+    public Map<String, Object> me(Authentication authentication) {
+        User user = userRepository.findFirstByUsernameAndIsActiveTrue(authentication.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        return Map.of(
+                "id", user.getId(),
+                "companyId", user.getCompanyId().toString(),
+                "username", user.getUsername(),
+                "fullName", user.getFullName(),
+                "role", user.getRole().getCode()
+        );
     }
 
     @PostMapping("/plans/import")
