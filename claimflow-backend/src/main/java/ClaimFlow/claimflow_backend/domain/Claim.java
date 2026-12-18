@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -37,6 +39,7 @@ public class Claim extends TenantScopedEntity {
     @Column(name = "fault_type", nullable = false, length = 40)
     private String faultType;
 
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
     @Column(name = "fault_description", nullable = false, columnDefinition = "text")
     private String faultDescription;
 
