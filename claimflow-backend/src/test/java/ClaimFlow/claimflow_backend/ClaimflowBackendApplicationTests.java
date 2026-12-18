@@ -23,7 +23,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Testcontainers(disabledWithoutDocker = true)
@@ -82,7 +84,7 @@ class ClaimflowBackendApplicationTests {
         List<Map<String, Object>> history = jdbcTemplate.queryForList(
                 "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank ASC");
 
-        assertThat(history).hasSizeGreaterThanOrEqualTo(8);
+        assertThat(history).hasSizeGreaterThanOrEqualTo(9);
         assertThat(history).allSatisfy(row ->
                 assertThat(((Number) row.get("success")).intValue()).isEqualTo(1));
 
@@ -130,10 +132,16 @@ class ClaimflowBackendApplicationTests {
     }
 
     @Test
-    void seedDataExistsForSuvidhaAssure() {
+    void seedDataExistsForSuvidhaAssure() throws Exception {
         assertThat(organisationRepository.findByCompanyId(SAS_COMPANY_ID)).isPresent();
         assertThat(branchRepository.findByCompanyId(SAS_COMPANY_ID)).hasSize(3);
         assertThat(roleRepository.findByCompanyId(SAS_COMPANY_ID)).hasSize(6);
+        assertThat(userRepository.findByUsernameAndCompanyId("naveen.dsouza", SAS_COMPANY_ID)).isPresent();
+
+        mockMvc.perform(get("/api/auth/me")
+                        .with(httpBasic("naveen.dsouza", "Naveen@2026")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("naveen.dsouza"));
     }
 
     @Test
