@@ -1,6 +1,4 @@
 
-
-
 package ClaimFlow.claimflow_backend.loader;
 
 import java.io.BufferedReader;
@@ -11,8 +9,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -42,92 +44,56 @@ public class ClientFileReader {
         try (BufferedReader reader = Files.newBufferedReader(
                 filePath, StandardCharsets.UTF_8)) {
 
-            String headerLine = reader.readLine();
+            CSVFormat format = CSVFormat.DEFAULT.builder()
+                    .setHeader()
+                    .setSkipHeaderRecord(true)
+                    .setIgnoreEmptyLines(true)
+                    .get();
 
-            if (headerLine == null) {
-                throw new IOException("CSV file is empty.");
-            }
+            try (CSVParser parser = format.parse(reader)) {
 
-            // Remove UTF-8 BOM if present
-            headerLine = headerLine.replace("\uFEFF", "");
+                List<String> headers = parser.getHeaderNames();
 
-            List<String> headers = parseCsvLine(headerLine);
+                List<String> normalizedHeaders = headers.stream()
+                        .map(h -> h.replace("\uFEFF", "")
+                                .trim()
+                                .toUpperCase(Locale.ROOT))
+                        .toList();
 
-            if (!headers.equals(EXPECTED_HEADERS)) {
-                throw new IOException("CSV headers do not match expected format.");
-            }
-
-            String line;
-            int rowNumber = 1;
-
-            while ((line = reader.readLine()) != null) {
-
-                rowNumber++;
-
-                if (line.isBlank()) {
-                    continue;
-                }
-
-                List<String> values = parseCsvLine(line);
-
-                if (values.size() != headers.size()) {
-                    System.out.println(
-                        "Invalid column count at row: " + rowNumber
+                if (!normalizedHeaders.equals(EXPECTED_HEADERS)) {
+                    throw new IOException(
+                        "CSV headers do not match expected format."
                     );
-                    continue;
                 }
 
-                Map<String, String> record = new LinkedHashMap<>();
+                for (CSVRecord csvRecord : parser) {
 
-                for (int i = 0; i < headers.size(); i++) {
-                    record.put(headers.get(i), values.get(i).trim());
+                    int rowNumber = (int) csvRecord.getRecordNumber() + 1;
+
+                    if (csvRecord.size() != EXPECTED_HEADERS.size()) {
+                        System.out.println(
+                            "Invalid column count at row: " + rowNumber
+                        );
+                        continue;
+                    }
+
+                    Map<String, String> record = new LinkedHashMap<>();
+
+                    for (int i = 0; i < EXPECTED_HEADERS.size(); i++) {
+
+                        String value = csvRecord.get(i);
+
+                        record.put(
+                            EXPECTED_HEADERS.get(i),
+                            value == null ? "" : value.trim()
+                        );
+                    }
+
+                    records.add(record);
                 }
-
-                records.add(record);
             }
         }
 
         return records;
     }
-
-    private List<String> parseCsvLine(String line) {
-
-        List<String> values = new ArrayList<>();
-        StringBuilder value = new StringBuilder();
-        boolean insideQuotes = false;
-
-        for (int i = 0; i < line.length(); i++) {
-
-            char ch = line.charAt(i);
-
-            if (ch == '"') {
-
-                if (insideQuotes
-                        && i + 1 < line.length()
-                        && line.charAt(i + 1) == '"') {
-
-                    value.append('"');
-                    i++;
-
-                } else {
-                    insideQuotes = !insideQuotes;
-                }
-
-            } else if (ch == ',' && !insideQuotes) {
-
-                values.add(value.toString());
-                value.setLength(0);
-
-            } else {
-                value.append(ch);
-            }
-        }
-
-        values.add(value.toString());
-
-        return values;
-    }
 }
-
-    
-

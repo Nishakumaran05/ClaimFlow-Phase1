@@ -16,7 +16,6 @@ public class BackgroundLoader implements CommandLineRunner {
     private final DataCorrectionService correctionService;
     private final RowValidator rowValidator;
 
-    // Constructor injection
     public BackgroundLoader(
             ClientFileReader fileReader,
             DataCorrectionService correctionService,
@@ -30,61 +29,96 @@ public class BackgroundLoader implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
 
-        Path filePath = Path.of(
-            "D:/CLAIM_FLOW/claimflow_data/SAS_PLANS_19NOV.csv"
-        );
+        System.out.println("\n>>> BACKGROUND LOADER STARTED <<<");
 
-        // Step 1: Read CSV file
-        List<Map<String, String>> records =
-                fileReader.readCsvFile(filePath);
+        try {
 
-        List<Map<String, String>> validRecords =
-                new ArrayList<>();
+            Path filePath = Path.of(
+                    "D:/CLAIM_FLOW/claimflow_data/SAS_PLANS_19NOV.csv"
+            );
 
-        List<String> errorReport =
-                new ArrayList<>();
+            // Step 1: Read CSV file
+            System.out.println("\nStep 1: Reading CSV file...");
 
-        int rowNumber = 1;
+            List<Map<String, String>> records =
+                    fileReader.readCsvFile(filePath);
 
-        // Step 2: Process each record
-        for (Map<String, String> originalRow : records) {
+            System.out.println("CSV file read successfully.");
 
-            rowNumber++;
+            List<Map<String, String>> validRecords =
+                    new ArrayList<>();
 
-            // Step 3: Correct data
-            Map<String, String> correctedRow =
-                    correctionService.correctRow(originalRow);
+            List<String> errorReport =
+                    new ArrayList<>();
 
-            // Step 4: Validate data
-            List<String> errors =
-                    rowValidator.validateRow(correctedRow);
+            int correctedCount = 0;
+            int rowNumber = 1;
 
-            // Step 5: Separate valid and invalid records
-            if (errors.isEmpty()) {
+            // Step 2: Process records
+            System.out.println("\nStep 2: Processing records...");
 
-                validRecords.add(correctedRow);
+            for (Map<String, String> originalRow : records) {
+
+                rowNumber++;
+
+                // Step 3: Correct data
+                Map<String, String> correctedRow =
+                        correctionService.correctRow(originalRow);
+
+                if (!originalRow.equals(correctedRow)) {
+                    correctedCount++;
+                }
+
+                // Step 4: Validate data
+                List<String> errors =
+                        rowValidator.validateRow(correctedRow);
+
+                // Step 5: Separate valid and invalid records
+                if (errors.isEmpty()) {
+
+                    validRecords.add(correctedRow);
+
+                } else {
+
+                    errorReport.add(
+                            "Row " + rowNumber + " : "
+                                    + String.join("; ", errors)
+                    );
+                }
+            }
+
+            // Step 6: Display summary
+            System.out.println("\n========== LOADER SUMMARY ==========");
+
+            System.out.println("Total Records     : " + records.size());
+            System.out.println("Valid Records     : " + validRecords.size());
+            System.out.println("Corrected Records : " + correctedCount);
+            System.out.println("Invalid Records   : " + errorReport.size());
+
+            // Step 7: Display error report
+            System.out.println("\n========== ERROR REPORT ==========");
+
+            if (errorReport.isEmpty()) {
+
+                System.out.println("No errors found.");
 
             } else {
 
-                errorReport.add(
-                    "Row " + rowNumber + " : "
-                    + String.join("; ", errors)
-                );
+                for (String error : errorReport) {
+                    System.out.println(error);
+                }
             }
+
+            System.out.println("\nCSV processing completed!");
+
+        } catch (Exception e) {
+
+            System.err.println("\nCSV LOADER FAILED!");
+            e.printStackTrace();
+
+        } finally {
+
+            System.out.println("\n>>> BACKGROUND LOADER FINISHED <<<");
         }
-
-        // Step 6: Display processing summary
-        System.out.println("========== LOADER SUMMARY ==========");
-        System.out.println("Total Records: " + records.size());
-        System.out.println("Valid Records: " + validRecords.size());
-        System.out.println("Invalid Records: " + errorReport.size());
-
-        System.out.println("\n========== ERROR REPORT ==========");
-
-        for (String error : errorReport) {
-            System.out.println(error);
-        }
-
-        System.out.println("\nCSV processing completed!");
     }
 }

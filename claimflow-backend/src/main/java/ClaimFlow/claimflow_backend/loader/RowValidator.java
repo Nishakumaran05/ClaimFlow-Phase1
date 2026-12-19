@@ -18,21 +18,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class RowValidator {
 
-    private static final DateTimeFormatter FOUR_DIGIT_YEAR =
-            DateTimeFormatter.ofPattern("dd/MM/uuuu")
-                    .withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter FOUR_DIGIT_YEAR = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+            .withResolverStyle(ResolverStyle.STRICT);
 
-    private static final DateTimeFormatter TWO_DIGIT_YEAR =
-            new DateTimeFormatterBuilder()
-                    .appendPattern("dd/MM/")
-                    .appendValueReduced(
-                            ChronoField.YEAR,
-                            2,
-                            2,
-                            2000
-                    )
-                    .toFormatter(Locale.ENGLISH)
-                    .withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter TWO_DIGIT_YEAR = new DateTimeFormatterBuilder()
+            .appendPattern("dd/MM/")
+            .appendValueReduced(
+                    ChronoField.YEAR,
+                    2,
+                    2,
+                    2000)
+            .toFormatter(Locale.ENGLISH)
+            .withResolverStyle(ResolverStyle.STRICT);
 
     public List<String> validateRow(Map<String, String> row) {
 
@@ -40,16 +37,16 @@ public class RowValidator {
 
         // 1. Required field validation
         String[] requiredFields = {
-            "PLAN_NO",
-            "CUSTOMER",
-            "MOBILE",
-            "PINCODE",
-            "CATEGORY",
-            "INVOICE_DT",
-            "INVOICE_VAL",
-            "PLAN_TYPE",
-            "PLAN_START",
-            "PLAN_END"
+                "PLAN_NO",
+                "CUSTOMER",
+                "MOBILE",
+                "PINCODE",
+                "CATEGORY",
+                "INVOICE_DT",
+                "INVOICE_VAL",
+                "PLAN_TYPE",
+                "PLAN_START",
+                "PLAN_END"
         };
 
         for (String field : requiredFields) {
@@ -66,7 +63,7 @@ public class RowValidator {
 
         if (mobile != null && !mobile.isBlank()) {
 
-            if (!mobile.matches("\\d{10}")) {
+            if (!mobile.matches("[6-9]\\d{9}")) {
                 errors.add("Invalid mobile number");
             }
         }
@@ -76,24 +73,17 @@ public class RowValidator {
 
         if (pincode != null && !pincode.isBlank()) {
 
-            if (!pincode.matches("\\d{6}")) {
+            if (!pincode.matches("[1-9]\\d{5}")) {
                 errors.add("Invalid PIN code");
             }
         }
-
+        
         // 4. Invoice value validation
         String invoiceValue = row.get("INVOICE_VAL");
 
         if (invoiceValue != null && !invoiceValue.isBlank()) {
 
-            try {
-                BigDecimal amount = new BigDecimal(invoiceValue);
-
-                if (amount.compareTo(BigDecimal.ZERO) < 0) {
-                    errors.add("Invoice value cannot be negative");
-                }
-
-            } catch (NumberFormatException e) {
+            if (!invoiceValue.matches("\\d+(\\.\\d{1,2})?")) {
                 errors.add("Invalid invoice value");
             }
         }
@@ -111,8 +101,7 @@ public class RowValidator {
 
             if (endDate.isBefore(startDate)) {
                 errors.add(
-                    "PLAN_END cannot be before PLAN_START"
-                );
+                        "PLAN_END cannot be before PLAN_START");
             }
         }
 
@@ -132,8 +121,7 @@ public class RowValidator {
 
         if (parseDate(value) == null) {
             errors.add(
-                field + " must be in DD/MM/YY or DD/MM/YYYY format"
-            );
+                    field + " must be in DD/MM/YY or DD/MM/YYYY format");
         }
     }
 

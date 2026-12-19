@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 
@@ -22,7 +24,7 @@ public class PlanImportRowReport extends TenantScopedEntity {
     @JoinColumn(name = "batch_id", nullable = false)
     private PlanImportBatch batch;
 
-    @Column(name = "row_number", nullable = false)
+    @Column(name = "csv_row_number", nullable = false)
     private Integer rowNumber;
 
     @Column(name = "plan_no", length = 64)
@@ -31,6 +33,7 @@ public class PlanImportRowReport extends TenantScopedEntity {
     @Column(nullable = false, length = 40)
     private String outcome;
 
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
     @Column(name = "reason_or_correction", columnDefinition = "text")
     private String reasonOrCorrection;
 
