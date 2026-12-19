@@ -85,8 +85,8 @@ class ClaimflowBackendApplicationTests {
                 "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank ASC");
 
         assertThat(history).hasSizeGreaterThanOrEqualTo(9);
-        assertThat(history).allSatisfy(row ->
-                assertThat(((Number) row.get("success")).intValue()).isEqualTo(1));
+        assertThat(history).allSatisfy(row
+                -> assertThat(((Number) row.get("success")).intValue()).isEqualTo(1));
 
         List<String> businessTables = jdbcTemplate.queryForList(
                 """
@@ -139,7 +139,7 @@ class ClaimflowBackendApplicationTests {
         assertThat(userRepository.findByUsernameAndCompanyId("naveen.dsouza", SAS_COMPANY_ID)).isPresent();
 
         mockMvc.perform(get("/api/auth/me")
-                        .with(httpBasic("naveen.dsouza", "Naveen@2026")))
+                .with(httpBasic("naveen.dsouza", "Naveen@2026")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("naveen.dsouza"));
     }
@@ -152,19 +152,82 @@ class ClaimflowBackendApplicationTests {
                 "TEST-0002,Test Customer B,9999900002,110024,Mobile Phone,Demo Phone X,SER-0002,31-Oct-2025,Rs.18499,ADLD,31-10-2025,30-10-2026,Demo Store",
                 "TEST-0001,Test Customer A,9999900001,201301,Refrigerator,Demo Fridge 260L,SER-0001,10-05-2024,26829,EW2,10-05-2025,09-05-2027,Demo Store"
         );
+
         byte[] csvBytes = syntheticCsv.getBytes(StandardCharsets.UTF_8);
 
-        PlanImportBatch batch1 = planCsvLoaderService.importCsv(SAS_COMPANY_ID, "synthetic.csv", csvBytes, null);
+        // Record the initial number of matching plans.
+        Integer plansBefore = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM plan WHERE plan_no IN (?, ?)",
+                Integer.class,
+                "TEST-0001", "TEST-0002"
+        );
+
+        // First load
+        PlanImportBatch batch1 = planCsvLoaderService.importCsv(
+                SAS_COMPANY_ID, "synthetic.csv", csvBytes, null
+        );
+
         assertThat(batch1.getTotalRows()).isEqualTo(3);
         assertThat(batch1.getSkippedCount()).isEqualTo(1);
 
-        Plan loadedEw2 = planRepository.findByPlanNoAndCompanyId("TEST-0001", SAS_COMPANY_ID).orElseThrow();
+        assertThat(batch1.getTotalRows()).isEqualTo(
+                batch1.getLoadedAsIsCount()
+                + batch1.getLoadedWithCorrectionCount()
+                + batch1.getSkippedCount()
+        );
+
+        Plan loadedEw2 = planRepository.findByPlanNoAndCompanyId(
+                "TEST-0001", SAS_COMPANY_ID
+        ).orElseThrow();
+
         assertThat(loadedEw2.getCategory()).isEqualTo("REFRIGERATOR");
         assertThat(loadedEw2.getInvoiceValuePaise()).isEqualTo(2682900L);
-        assertThat(loadedEw2.getCoverageStartDate()).isEqualTo(LocalDate.of(2025, 5, 10));
+        assertThat(loadedEw2.getCoverageStartDate())
+                .isEqualTo(LocalDate.of(2025, 5, 10));
 
-        PlanImportBatch batch2 = planCsvLoaderService.importCsv(SAS_COMPANY_ID, "synthetic.csv", csvBytes, null);
+        // Verify the first load created exactly two plans.
+        Integer plansAfterFirstLoad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM plan WHERE plan_no IN (?, ?)",
+                Integer.class,
+                "TEST-0001", "TEST-0002"
+        );
+
+        assertThat(plansAfterFirstLoad).isEqualTo(plansBefore + 2);
+
+        // Verify three source rows have three report entries.
+        Integer reportsAfterFirstLoad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM plan_import_row_report WHERE batch_id = ?",
+                Integer.class,
+                batch1.getId()
+        );
+
+        assertThat(reportsAfterFirstLoad).isEqualTo(3);
+
+        // Second load using the same CSV.
+        PlanImportBatch batch2 = planCsvLoaderService.importCsv(
+                SAS_COMPANY_ID, "synthetic.csv", csvBytes, null
+        );
+
+        // The second load should return the original batch.
         assertThat(batch2.getId()).isEqualTo(batch1.getId());
+
+        // Verify that no additional plans were created.
+        Integer plansAfterSecondLoad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM plan WHERE plan_no IN (?, ?)",
+                Integer.class,
+                "TEST-0001", "TEST-0002"
+        );
+
+        assertThat(plansAfterSecondLoad).isEqualTo(plansAfterFirstLoad);
+
+        // Verify that no additional row reports were created.
+        Integer reportsAfterSecondLoad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM plan_import_row_report WHERE batch_id = ?",
+                Integer.class,
+                batch1.getId()
+        );
+
+        assertThat(reportsAfterSecondLoad).isEqualTo(reportsAfterFirstLoad);
     }
 
     @Test
@@ -225,11 +288,11 @@ class ClaimflowBackendApplicationTests {
         stageHistoryRepository.save(history);
 
         mockMvc.perform(get("/api/claims/" + claim.getId())
-                        .header("X-Company-Id", SAS_COMPANY_ID.toString()))
+                .header("X-Company-Id", SAS_COMPANY_ID.toString()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/claims/" + claim.getId())
-                        .header("X-Company-Id", otherCompanyId.toString()))
+                .header("X-Company-Id", otherCompanyId.toString()))
                 .andExpect(status().isNotFound());
     }
 }
