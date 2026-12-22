@@ -13,7 +13,7 @@ services:
     volumes:
       - mysql_data_uq:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${THISISFORROOTPASSWORD-UQ}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${ClaimRoot123}"]
       interval: 10s
       timeout: 5s
       retries: 5
