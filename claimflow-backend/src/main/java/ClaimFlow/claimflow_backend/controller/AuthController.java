@@ -1,3 +1,4 @@
+
 package ClaimFlow.claimflow_backend.controller;
 
 import java.util.List;
@@ -47,19 +48,20 @@ public class AuthController {
         if (request.getUsername() == null || request.getUsername().isBlank()
                 || request.getPassword() == null || request.getPassword().isBlank()) {
             return ResponseEntity.badRequest()
-                    .body(new loginResponse(false, "Username and password are required."));
+                    .body(new loginResponse(false,
+                            "Username and password are required."));
         }
 
         List<StoredUser> users = jdbcTemplate.query(
-                "SELECT id, organisation_id, email, password_hash, active " +
-                        "FROM app_user WHERE LOWER(username) = LOWER(?) " +
+                "SELECT id, company_id, email, password_hash, is_active " +
+                        "FROM users WHERE LOWER(username) = LOWER(?) " +
                         "OR LOWER(email) = LOWER(?) LIMIT 1",
-                (resultSet, rowNumber) -> new StoredUser(
-                        resultSet.getLong("id"),
-                        resultSet.getLong("organisation_id"),
-                        resultSet.getString("email"),
-                        resultSet.getString("password_hash"),
-                        resultSet.getBoolean("active")),
+                (rs, rowNumber) -> new StoredUser(
+                        rs.getLong("id"),
+                        rs.getString("company_id"),
+                        rs.getString("email"),
+                        rs.getString("password_hash"),
+                        rs.getBoolean("is_active")),
                 request.getUsername().trim(),
                 request.getUsername().trim());
 
@@ -68,11 +70,12 @@ public class AuthController {
         }
 
         StoredUser user = users.get(0);
+
         boolean passwordMatches;
         try {
-            passwordMatches = passwordEncoder.matches(request.getPassword(), user.passwordHash());
+            passwordMatches = passwordEncoder.matches(
+                    request.getPassword(), user.passwordHash());
         } catch (IllegalArgumentException exception) {
-            // A missing or non-BCrypt hash is not a valid credential.
             passwordMatches = false;
         }
 
@@ -80,27 +83,36 @@ public class AuthController {
             return invalidCredentials();
         }
 
-        var principal = new ClaimFlowUserPrincipal(user.id(), user.organisationId(), user.email());
+        var principal = new ClaimFlowUserPrincipal(
+                user.id(), user.companyId(), user.email());
+
         var authentication = new UsernamePasswordAuthenticationToken(
                 principal,
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER")));
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
+
+        SecurityContext context =
+                SecurityContextHolder.createEmptyContext();
+
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
-        securityContextRepository.saveContext(context, httpRequest, httpResponse);
 
-        return ResponseEntity.ok(new loginResponse(true, "Login successful."));
+        securityContextRepository.saveContext(
+                context, httpRequest, httpResponse);
+
+        return ResponseEntity.ok(
+                new loginResponse(true, "Login successful."));
     }
 
     private ResponseEntity<loginResponse> invalidCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(new loginResponse(false, "Invalid username or password."));
+                .body(new loginResponse(
+                        false, "Invalid username or password."));
     }
 
     private record StoredUser(
             long id,
-            long organisationId,
+            String companyId,
             String email,
             String passwordHash,
             boolean active) {}

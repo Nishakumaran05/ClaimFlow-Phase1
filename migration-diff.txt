@@ -1,0 +1,823 @@
+﻿diff --git a/claimflow-backend/src/main/resources/db/migration/V10__add_company_id_to_organisation_and_role.sql b/claimflow-backend/src/main/resources/db/migration/V10__add_company_id_to_organisation_and_role.sql
+new file mode 100644
+index 0000000..f81ccbb
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V10__add_company_id_to_organisation_and_role.sql
+@@ -0,0 +1,34 @@
++
++-- Add company_id to organisation
++ALTER TABLE organisation
++ADD COLUMN company_id BIGINT NULL;
++
++UPDATE organisation
++SET company_id = id
++WHERE company_id IS NULL;
++
++ALTER TABLE organisation
++ADD INDEX idx_organisation_company_id (company_id);
++
++ALTER TABLE organisation
++ADD CONSTRAINT fk_organisation_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
++
++
++-- Add company_id to role
++ALTER TABLE role
++ADD COLUMN company_id BIGINT NOT NULL;
++
++ALTER TABLE role
++DROP INDEX uk_role_name;
++
++ALTER TABLE role
++ADD CONSTRAINT uk_role_company_name
++UNIQUE (company_id, name);
++
++ALTER TABLE role
++ADD INDEX idx_role_company_id (company_id);
++
++ALTER TABLE role
++ADD CONSTRAINT fk_role_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
+diff --git a/claimflow-backend/src/main/resources/db/migration/V11__create_customer_plan.sql b/claimflow-backend/src/main/resources/db/migration/V11__create_customer_plan.sql
+new file mode 100644
+index 0000000..92d974c
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V11__create_customer_plan.sql
+@@ -0,0 +1,22 @@
++
++CREATE TABLE customer_plan (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    company_id BIGINT NOT NULL,
++    plan_no VARCHAR(50) NOT NULL,
++    customer VARCHAR(150),
++    mobile VARCHAR(20),
++    pincode VARCHAR(10),
++    category VARCHAR(100),
++    brand_model VARCHAR(200),
++    serial_no VARCHAR(100),
++    invoice_dt DATE,
++    invoice_val DECIMAL(12,2),
++    plan_type VARCHAR(50),
++    plan_start DATE,
++    plan_end DATE,
++    retailer VARCHAR(150),
++    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++
++    CONSTRAINT fk_customer_plan_company
++        FOREIGN KEY (company_id) REFERENCES organisation(id)
++);
+diff --git a/claimflow-backend/src/main/resources/db/migration/V1__create_organisation.sql b/claimflow-backend/src/main/resources/db/migration/V1__create_organisation.sql
+new file mode 100644
+index 0000000..86f7647
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V1__create_organisation.sql
+@@ -0,0 +1,9 @@
++CREATE TABLE IF NOT EXISTS organisation (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    name VARCHAR(150) NOT NULL,
++    code VARCHAR(50) NOT NULL,
++    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uk_organisation_code (code)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V1__organisation.sql b/claimflow-backend/src/main/resources/db/migration/V1__organisation.sql
+deleted file mode 100644
+index 6c0538f..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V1__organisation.sql
++++ /dev/null
+@@ -1,20 +0,0 @@
+--- V1__organisation.sql (MySQL 8.4)
+--- Multi-company tenant root table. Every business table carries company_id.
+-
+-CREATE TABLE organisation (
+-    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id  CHAR(36)     NOT NULL DEFAULT (UUID()),
+-    code        VARCHAR(50)  NOT NULL,
+-    name        VARCHAR(255) NOT NULL,
+-    legal_name  VARCHAR(255) NOT NULL,
+-    city        VARCHAR(100),
+-    state       VARCHAR(100),
+-    timezone    VARCHAR(64)  NOT NULL DEFAULT 'Asia/Kolkata',
+-    currency    VARCHAR(3)   NOT NULL DEFAULT 'INR',
+-    is_active   BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT uq_organisation_company_id UNIQUE (company_id),
+-    CONSTRAINT uq_organisation_code UNIQUE (code)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V2__branch.sql b/claimflow-backend/src/main/resources/db/migration/V2__branch.sql
+deleted file mode 100644
+index 0e7cb64..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V2__branch.sql
++++ /dev/null
+@@ -1,23 +0,0 @@
+--- V2__branch.sql (MySQL 8.4)
+--- Regional / operational branches belonging to an organisation.
+-
+-CREATE TABLE branch (
+-    id              BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id      CHAR(36)     NOT NULL,
+-    organisation_id BIGINT       NOT NULL,
+-    code            VARCHAR(50)  NOT NULL,
+-    name            VARCHAR(255) NOT NULL,
+-    region          VARCHAR(100) NOT NULL,
+-    pincode         VARCHAR(10),
+-    state           VARCHAR(100),
+-    is_active       BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_branch_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_branch_organisation FOREIGN KEY (organisation_id) REFERENCES organisation (id),
+-    CONSTRAINT uq_branch_company_code UNIQUE (company_id, code),
+-    CONSTRAINT uq_branch_company_id UNIQUE (company_id, id),
+-    INDEX idx_branch_company_id (company_id),
+-    INDEX idx_branch_company_region (company_id, region)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V2__create_branch.sql b/claimflow-backend/src/main/resources/db/migration/V2__create_branch.sql
+new file mode 100644
+index 0000000..49e8fe1
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V2__create_branch.sql
+@@ -0,0 +1,13 @@
++CREATE TABLE IF NOT EXISTS branch (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    organisation_id BIGINT NOT NULL,
++    name VARCHAR(150) NOT NULL,
++    code VARCHAR(50) NOT NULL,
++    address VARCHAR(500) NULL,
++    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uk_branch_org_code (organisation_id, code),
++    CONSTRAINT fk_branch_organisation
++        FOREIGN KEY (organisation_id) REFERENCES organisation(id)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V3__create_role.sql b/claimflow-backend/src/main/resources/db/migration/V3__create_role.sql
+new file mode 100644
+index 0000000..1010aa9
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V3__create_role.sql
+@@ -0,0 +1,8 @@
++CREATE TABLE IF NOT EXISTS role (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    name VARCHAR(50) NOT NULL,
++    description VARCHAR(255) NULL,
++    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uk_role_name (name)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V3__role.sql b/claimflow-backend/src/main/resources/db/migration/V3__role.sql
+deleted file mode 100644
+index 72685aa..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V3__role.sql
++++ /dev/null
+@@ -1,20 +0,0 @@
+--- V3__role.sql (MySQL 8.4)
+--- System roles scoped by company_id (Administrator, Contact Centre Agent,
+--- Claims Executive, Technical Officer, Service Partner, Finance).
+-
+-CREATE TABLE role (
+-    id                   BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id           CHAR(36)     NOT NULL,
+-    code                 VARCHAR(50)  NOT NULL,
+-    name                 VARCHAR(100) NOT NULL,
+-    description          VARCHAR(500),
+-    approval_limit_paise BIGINT,
+-    created_at           DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at           DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_role_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT uq_role_company_code UNIQUE (company_id, code),
+-    CONSTRAINT uq_role_company_id UNIQUE (company_id, id),
+-    CONSTRAINT ck_role_approval_limit_non_negative CHECK (approval_limit_paise IS NULL OR approval_limit_paise >= 0),
+-    INDEX idx_role_company_id (company_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V4__create_app_user.sql b/claimflow-backend/src/main/resources/db/migration/V4__create_app_user.sql
+new file mode 100644
+index 0000000..7334eba
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V4__create_app_user.sql
+@@ -0,0 +1,17 @@
++CREATE TABLE IF NOT EXISTS app_user (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    organisation_id BIGINT NOT NULL,
++    role_id BIGINT NOT NULL,
++    full_name VARCHAR(150) NOT NULL,
++    email VARCHAR(190) NOT NULL,
++    password_hash VARCHAR(255) NOT NULL,
++    active BOOLEAN NOT NULL DEFAULT TRUE,
++    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uk_app_user_email (email),
++    CONSTRAINT fk_app_user_organisation
++        FOREIGN KEY (organisation_id) REFERENCES organisation(id),
++    CONSTRAINT fk_app_user_role
++        FOREIGN KEY (role_id) REFERENCES role(id)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V4__users.sql b/claimflow-backend/src/main/resources/db/migration/V4__users.sql
+deleted file mode 100644
+index 1540dde..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V4__users.sql
++++ /dev/null
+@@ -1,39 +0,0 @@
+--- V4__users.sql (MySQL 8.4)
+--- Users and user-to-branch assignments (BRD R1, R2, R3).
+-
+-CREATE TABLE users (
+-    id            BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id    CHAR(36)     NOT NULL,
+-    role_id       BIGINT       NOT NULL,
+-    username      VARCHAR(100) NOT NULL,
+-    full_name     VARCHAR(255) NOT NULL,
+-    email         VARCHAR(255) NOT NULL,
+-    password_hash VARCHAR(255) NOT NULL,
+-    is_active     BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_users_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_users_role FOREIGN KEY (company_id, role_id) REFERENCES role (company_id, id),
+-    CONSTRAINT uq_users_company_username UNIQUE (company_id, username),
+-    CONSTRAINT uq_users_company_email UNIQUE (company_id, email),
+-    CONSTRAINT uq_users_company_id UNIQUE (company_id, id),
+-    INDEX idx_users_company_id (company_id),
+-    INDEX idx_users_company_role (company_id, role_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE user_branch (
+-    id         BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id CHAR(36)    NOT NULL,
+-    user_id    BIGINT      NOT NULL,
+-    branch_id  BIGINT      NOT NULL,
+-    is_primary BIT(1)      NOT NULL DEFAULT b'0',
+-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_user_branch_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_user_branch_user FOREIGN KEY (company_id, user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT fk_user_branch_branch FOREIGN KEY (company_id, branch_id) REFERENCES branch (company_id, id),
+-    CONSTRAINT uq_user_branch_company_pair UNIQUE (company_id, user_id, branch_id),
+-    INDEX idx_user_branch_company_id (company_id),
+-    INDEX idx_user_branch_user (company_id, user_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V5__create_user_branch.sql b/claimflow-backend/src/main/resources/db/migration/V5__create_user_branch.sql
+new file mode 100644
+index 0000000..a789e1a
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V5__create_user_branch.sql
+@@ -0,0 +1,10 @@
++CREATE TABLE IF NOT EXISTS user_branch (
++    user_id BIGINT NOT NULL,
++    branch_id BIGINT NOT NULL,
++    assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    PRIMARY KEY (user_id, branch_id),
++    CONSTRAINT fk_user_branch_user
++        FOREIGN KEY (user_id) REFERENCES app_user(id),
++    CONSTRAINT fk_user_branch_branch
++        FOREIGN KEY (branch_id) REFERENCES branch(id)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V5__plan_and_partner_tables.sql b/claimflow-backend/src/main/resources/db/migration/V5__plan_and_partner_tables.sql
+deleted file mode 100644
+index cc9cc89..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V5__plan_and_partner_tables.sql
++++ /dev/null
+@@ -1,143 +0,0 @@
+--- V5__plan_and_partner_tables.sql (MySQL 8.4)
+--- Service partners, coverage, rate cards, TV brand rules, plans, and CSV import audit tables.
+--- Every table carries company_id for strict multi-company tenant isolation.
+-
+-CREATE TABLE service_partner (
+-    id              BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id      CHAR(36)     NOT NULL,
+-    partner_code    VARCHAR(50)  NOT NULL,
+-    name            VARCHAR(255) NOT NULL,
+-    contact_email   VARCHAR(255),
+-    contact_phone   VARCHAR(20),
+-    primary_user_id BIGINT,
+-    is_active       BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_service_partner_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_service_partner_user FOREIGN KEY (company_id, primary_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT uq_service_partner_company_code UNIQUE (company_id, partner_code),
+-    CONSTRAINT uq_service_partner_company_id UNIQUE (company_id, id),
+-    INDEX idx_service_partner_company_id (company_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE service_partner_coverage (
+-    id                 BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id         CHAR(36)    NOT NULL,
+-    service_partner_id BIGINT      NOT NULL,
+-    pincode            VARCHAR(10) NOT NULL,
+-    appliance_category VARCHAR(50) NOT NULL,
+-    is_active          BIT(1)      NOT NULL DEFAULT b'1',
+-    created_at         DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_partner_coverage_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_partner_coverage_partner FOREIGN KEY (company_id, service_partner_id) REFERENCES service_partner (company_id, id),
+-    CONSTRAINT uq_partner_coverage UNIQUE (company_id, service_partner_id, pincode, appliance_category),
+-    INDEX idx_partner_coverage_lookup (company_id, pincode, appliance_category)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE labour_rate_card (
+-    id                 BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id         CHAR(36)     NOT NULL,
+-    appliance_category VARCHAR(50)  NOT NULL,
+-    labour_item        VARCHAR(150) NOT NULL,
+-    max_rate_paise     BIGINT       NOT NULL,
+-    effective_from     DATE         NOT NULL,
+-    effective_to       DATE,
+-    is_active          BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_rate_card_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT uq_rate_card_item UNIQUE (company_id, appliance_category, labour_item, effective_from),
+-    CONSTRAINT ck_rate_card_non_negative CHECK (max_rate_paise >= 0),
+-    INDEX idx_rate_card_company_cat (company_id, appliance_category)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE tv_brand_warranty_rule (
+-    id                           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id                   CHAR(36)     NOT NULL,
+-    brand_name                   VARCHAR(100) NOT NULL,
+-    appliance_category           VARCHAR(50)  NOT NULL DEFAULT 'TELEVISION',
+-    manufacturer_warranty_months INT          NOT NULL,
+-    is_active                    BIT(1)       NOT NULL DEFAULT b'1',
+-    created_at                   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_tv_brand_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT uq_tv_brand_rule UNIQUE (company_id, brand_name, appliance_category),
+-    CONSTRAINT ck_tv_warranty_positive CHECK (manufacturer_warranty_months > 0),
+-    INDEX idx_tv_brand_company_id (company_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE plan_import_batch (
+-    id                           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id                   CHAR(36)     NOT NULL,
+-    file_name                    VARCHAR(255) NOT NULL,
+-    file_sha256                  VARCHAR(64)  NOT NULL,
+-    status                       VARCHAR(40)  NOT NULL,
+-    total_rows                   INT          NOT NULL DEFAULT 0,
+-    loaded_as_is_count           INT          NOT NULL DEFAULT 0,
+-    loaded_with_correction_count INT          NOT NULL DEFAULT 0,
+-    skipped_count                INT          NOT NULL DEFAULT 0,
+-    started_at                   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    completed_at                 DATETIME(6),
+-    initiated_by_user_id         BIGINT,
+-
+-    CONSTRAINT fk_import_batch_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_import_batch_user FOREIGN KEY (company_id, initiated_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT uq_import_batch_company_id UNIQUE (company_id, id),
+-    INDEX idx_import_batch_company_sha (company_id, file_sha256)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE plan (
+-    id                           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id                   CHAR(36)     NOT NULL,
+-    plan_no                      VARCHAR(64)  NOT NULL,
+-    customer_name                VARCHAR(255) NOT NULL,
+-    mobile                       VARCHAR(20)  NOT NULL,
+-    pincode                      VARCHAR(10),
+-    category                     VARCHAR(50)  NOT NULL,
+-    raw_category                 VARCHAR(100),
+-    brand_model                  VARCHAR(255),
+-    serial_no                    VARCHAR(100),
+-    invoice_date                 DATE,
+-    invoice_value_paise          BIGINT       NOT NULL DEFAULT 0,
+-    plan_type                    VARCHAR(30)  NOT NULL,
+-    raw_plan_type                VARCHAR(100),
+-    manufacturer_warranty_months INT          NOT NULL DEFAULT 12,
+-    raw_plan_start               DATE,
+-    raw_plan_end                 DATE,
+-    coverage_start_date          DATE         NOT NULL,
+-    coverage_end_date            DATE         NOT NULL,
+-    retailer_name                VARCHAR(255),
+-    status                       VARCHAR(30)  NOT NULL DEFAULT 'ACTIVE',
+-    total_paid_paise             BIGINT       NOT NULL DEFAULT 0,
+-    historical_paid_paise        BIGINT       NOT NULL DEFAULT 0,
+-    import_batch_id              BIGINT,
+-    created_at                   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at                   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_plan_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_plan_import_batch FOREIGN KEY (company_id, import_batch_id) REFERENCES plan_import_batch (company_id, id),
+-    CONSTRAINT uq_plan_company_plan_no UNIQUE (company_id, plan_no),
+-    CONSTRAINT uq_plan_company_id UNIQUE (company_id, id),
+-    CONSTRAINT ck_plan_invoice_non_negative CHECK (invoice_value_paise >= 0),
+-    CONSTRAINT ck_plan_total_paid_non_negative CHECK (total_paid_paise >= 0),
+-    INDEX idx_plan_company_id (company_id),
+-    INDEX idx_plan_company_mobile (company_id, mobile),
+-    INDEX idx_plan_company_serial (company_id, serial_no)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE plan_import_row_report (
+-    id                   BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id           CHAR(36)    NOT NULL,
+-    batch_id             BIGINT      NOT NULL,
+-    row_number           INT         NOT NULL,
+-    plan_no              VARCHAR(64),
+-    outcome              VARCHAR(40) NOT NULL,
+-    reason_or_correction TEXT,
+-    created_at           DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_import_row_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_import_row_batch FOREIGN KEY (company_id, batch_id) REFERENCES plan_import_batch (company_id, id),
+-    INDEX idx_import_row_batch (company_id, batch_id, row_number)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V6__claim.sql b/claimflow-backend/src/main/resources/db/migration/V6__claim.sql
+deleted file mode 100644
+index 48bc0b1..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V6__claim.sql
++++ /dev/null
+@@ -1,107 +0,0 @@
+--- V6__claim.sql (MySQL 8.4)
+--- Gap-free per-branch financial-year claim numbering, claim records,
+--- attached documents, and estimate line items (BRD 7.3-7.7, Annexure A.2 & A.3).
+-
+-CREATE TABLE claim_number_sequence (
+-    id             BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id     CHAR(36)    NOT NULL,
+-    branch_id      BIGINT      NOT NULL,
+-    financial_year VARCHAR(16) NOT NULL,
+-    last_sequence  BIGINT      NOT NULL DEFAULT 0,
+-    updated_at     DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_claim_seq_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_claim_seq_branch FOREIGN KEY (company_id, branch_id) REFERENCES branch (company_id, id),
+-    CONSTRAINT uq_claim_seq_branch_fy UNIQUE (company_id, branch_id, financial_year),
+-    CONSTRAINT ck_claim_seq_non_negative CHECK (last_sequence >= 0),
+-    INDEX idx_claim_seq_company_id (company_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE claim (
+-    id                         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id                 CHAR(36)     NOT NULL,
+-    claim_number               VARCHAR(64)  NOT NULL,
+-    branch_id                  BIGINT       NOT NULL,
+-    plan_id                    BIGINT       NOT NULL,
+-    service_partner_id         BIGINT,
+-    fault_type                 VARCHAR(40)  NOT NULL,
+-    fault_description          TEXT         NOT NULL,
+-    date_of_fault              DATE         NOT NULL,
+-    reported_serial_no         VARCHAR(100),
+-    current_stage              VARCHAR(40)  NOT NULL,
+-    partner_override_reason    VARCHAR(500),
+-    depreciated_value_paise    BIGINT,
+-    estimate_total_paise       BIGINT,
+-    approved_amount_paise      BIGINT,
+-    voucher_amount_paise       BIGINT,
+-    is_ber                     BIT(1)       NOT NULL DEFAULT b'0',
+-    is_fourth_claim_in_12m     BIT(1)       NOT NULL DEFAULT b'0',
+-    is_above_rate_card         BIT(1)       NOT NULL DEFAULT b'0',
+-    customer_confirmation_code VARCHAR(32),
+-    reopened_from_claim_id     BIGINT,
+-    reopen_count               INT          NOT NULL DEFAULT 0,
+-    reopen_reason              VARCHAR(500),
+-    cancellation_reason        VARCHAR(500),
+-    closed_at                  DATETIME(6),
+-    created_by_user_id         BIGINT       NOT NULL,
+-    updated_by_user_id         BIGINT       NOT NULL,
+-    created_at                 DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    updated_at                 DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_claim_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_claim_branch FOREIGN KEY (company_id, branch_id) REFERENCES branch (company_id, id),
+-    CONSTRAINT fk_claim_plan FOREIGN KEY (company_id, plan_id) REFERENCES plan (company_id, id),
+-    CONSTRAINT fk_claim_partner FOREIGN KEY (company_id, service_partner_id) REFERENCES service_partner (company_id, id),
+-    CONSTRAINT fk_claim_created_by FOREIGN KEY (company_id, created_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT fk_claim_updated_by FOREIGN KEY (company_id, updated_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT uq_claim_company_number UNIQUE (company_id, claim_number),
+-    CONSTRAINT uq_claim_company_id UNIQUE (company_id, id),
+-    CONSTRAINT fk_claim_reopened_from FOREIGN KEY (company_id, reopened_from_claim_id) REFERENCES claim (company_id, id),
+-    INDEX idx_claim_company_id (company_id),
+-    INDEX idx_claim_company_plan (company_id, plan_id),
+-    INDEX idx_claim_company_partner (company_id, service_partner_id),
+-    INDEX idx_claim_company_stage (company_id, current_stage)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE claim_document (
+-    id                  BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id          CHAR(36)     NOT NULL,
+-    claim_id            BIGINT       NOT NULL,
+-    document_type       VARCHAR(50)  NOT NULL,
+-    original_filename   VARCHAR(255) NOT NULL,
+-    detected_mime_type  VARCHAR(100) NOT NULL,
+-    file_size_bytes     BIGINT       NOT NULL,
+-    storage_key         VARCHAR(500) NOT NULL,
+-    uploaded_by_user_id BIGINT       NOT NULL,
+-    uploaded_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_claim_doc_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_claim_doc_claim FOREIGN KEY (company_id, claim_id) REFERENCES claim (company_id, id),
+-    CONSTRAINT fk_claim_doc_user FOREIGN KEY (company_id, uploaded_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT ck_claim_doc_size CHECK (file_size_bytes > 0 AND file_size_bytes <= 8388608),
+-    INDEX idx_claim_doc_claim (company_id, claim_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-
+-CREATE TABLE claim_estimate_line (
+-    id                    BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id            CHAR(36)     NOT NULL,
+-    claim_id              BIGINT       NOT NULL,
+-    line_number           INT          NOT NULL,
+-    item_name             VARCHAR(255) NOT NULL,
+-    line_type             VARCHAR(20)  NOT NULL,
+-    quantity              INT          NOT NULL,
+-    unit_rate_paise       BIGINT       NOT NULL,
+-    amount_paise          BIGINT       NOT NULL,
+-    approved_amount_paise BIGINT,
+-    exceeds_rate_card     BIT(1)       NOT NULL DEFAULT b'0',
+-    created_by_user_id    BIGINT       NOT NULL,
+-    created_at            DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-
+-    CONSTRAINT fk_estimate_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_estimate_claim FOREIGN KEY (company_id, claim_id) REFERENCES claim (company_id, id),
+-    CONSTRAINT fk_estimate_user FOREIGN KEY (company_id, created_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT uq_estimate_line_num UNIQUE (company_id, claim_id, line_number),
+-    CONSTRAINT ck_estimate_qty_positive CHECK (quantity > 0),
+-    CONSTRAINT ck_estimate_amounts_non_negative CHECK (unit_rate_paise >= 0 AND amount_paise >= 0),
+-    INDEX idx_estimate_line_claim (company_id, claim_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V6__create_claim.sql b/claimflow-backend/src/main/resources/db/migration/V6__create_claim.sql
+new file mode 100644
+index 0000000..b298708
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V6__create_claim.sql
+@@ -0,0 +1,22 @@
++CREATE TABLE IF NOT EXISTS claim (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    claim_number VARCHAR(60) NOT NULL,
++    organisation_id BIGINT NOT NULL,
++    branch_id BIGINT NULL,
++    submitted_by BIGINT NOT NULL,
++    status VARCHAR(40) NOT NULL DEFAULT 'SUBMITTED',
++    appliance_name VARCHAR(150) NULL,
++    issue_description TEXT NULL,
++    claim_amount DECIMAL(12,2) NULL,
++    submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uk_claim_number (claim_number),
++    KEY idx_claim_org_status (organisation_id, status),
++    CONSTRAINT fk_claim_organisation
++        FOREIGN KEY (organisation_id) REFERENCES organisation(id),
++    CONSTRAINT fk_claim_branch
++        FOREIGN KEY (branch_id) REFERENCES branch(id),
++    CONSTRAINT fk_claim_submitted_by
++        FOREIGN KEY (submitted_by) REFERENCES app_user(id)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V7__claim_stage_history.sql b/claimflow-backend/src/main/resources/db/migration/V7__claim_stage_history.sql
+deleted file mode 100644
+index 0fc5c8b..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V7__claim_stage_history.sql
++++ /dev/null
+@@ -1,28 +0,0 @@
+--- V7__claim_stage_history.sql (MySQL 8.4)
+--- Immutable audit log of every claim stage transition, reopen, cancellation, and correction
+--- (BRD R3, R11-R14, Section 10, Acceptance #9).
+-
+-CREATE TABLE claim_stage_history (
+-    id                 BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
+-    company_id         CHAR(36)    NOT NULL,
+-    claim_id           BIGINT      NOT NULL,
+-    from_stage         VARCHAR(40),
+-    to_stage           VARCHAR(40) NOT NULL,
+-    action_type        VARCHAR(30) NOT NULL DEFAULT 'TRANSITION',
+-    changed_by_user_id BIGINT      NOT NULL,
+-    branch_id          BIGINT      NOT NULL,
+-    changed_at         DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+-    reason             VARCHAR(500),
+-    remarks            TEXT,
+-    previous_entry_id  BIGINT,
+-
+-    CONSTRAINT fk_stage_history_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
+-    CONSTRAINT fk_stage_history_claim FOREIGN KEY (company_id, claim_id) REFERENCES claim (company_id, id),
+-    CONSTRAINT fk_stage_history_user FOREIGN KEY (company_id, changed_by_user_id) REFERENCES users (company_id, id),
+-    CONSTRAINT fk_stage_history_branch FOREIGN KEY (company_id, branch_id) REFERENCES branch (company_id, id),
+-    CONSTRAINT uq_stage_history_company_id UNIQUE (company_id, id),
+-    CONSTRAINT fk_stage_history_prev FOREIGN KEY (company_id, previous_entry_id) REFERENCES claim_stage_history (company_id, id),
+-    INDEX idx_stage_history_claim (company_id, claim_id, changed_at),
+-    INDEX idx_stage_history_user (company_id, changed_by_user_id),
+-    INDEX idx_stage_history_branch (company_id, branch_id)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V7__create_stage_history.sql b/claimflow-backend/src/main/resources/db/migration/V7__create_stage_history.sql
+new file mode 100644
+index 0000000..6776249
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V7__create_stage_history.sql
+@@ -0,0 +1,15 @@
++CREATE TABLE IF NOT EXISTS stage_history (
++    id BIGINT NOT NULL AUTO_INCREMENT,
++    claim_id BIGINT NOT NULL,
++    previous_stage VARCHAR(40) NULL,
++    new_stage VARCHAR(40) NOT NULL,
++    changed_by BIGINT NULL,
++    remarks VARCHAR(1000) NULL,
++    changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    KEY idx_stage_history_claim_changed (claim_id, changed_at),
++    CONSTRAINT fk_stage_history_claim
++        FOREIGN KEY (claim_id) REFERENCES claim(id),
++    CONSTRAINT fk_stage_history_user
++        FOREIGN KEY (changed_by) REFERENCES app_user(id)
++) ENGINE=InnoDB;
+diff --git a/claimflow-backend/src/main/resources/db/migration/V8__add_username_to_app_user.sql b/claimflow-backend/src/main/resources/db/migration/V8__add_username_to_app_user.sql
+new file mode 100644
+index 0000000..cfe5edd
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V8__add_username_to_app_user.sql
+@@ -0,0 +1,10 @@
++ALTER TABLE app_user
++    ADD COLUMN username VARCHAR(120) NULL AFTER id;
++
++UPDATE app_user
++SET username = SUBSTRING_INDEX(email, '@', 1)
++WHERE username IS NULL;
++
++ALTER TABLE app_user
++    MODIFY COLUMN username VARCHAR(120) NOT NULL,
++    ADD UNIQUE KEY uk_app_user_username (username);
+diff --git a/claimflow-backend/src/main/resources/db/migration/V8__seed_suvidha_assure.sql b/claimflow-backend/src/main/resources/db/migration/V8__seed_suvidha_assure.sql
+deleted file mode 100644
+index eee8fa0..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V8__seed_suvidha_assure.sql
++++ /dev/null
+@@ -1,59 +0,0 @@
+--- V8__seed_suvidha_assure.sql (MySQL 8.4)
+--- Idempotent seed data for the initial tenant: Suvidha Assure Services Private Limited (Noida),
+--- its initial operating branches, and the six BRD roles.
+-
+-INSERT IGNORE INTO organisation (company_id, code, name, legal_name, city, state, timezone, currency, is_active)
+-VALUES (
+-    '11111111-1111-1111-1111-111111111111',
+-    'SAS',
+-    'Suvidha Assure',
+-    'Suvidha Assure Services Private Limited',
+-    'Noida',
+-    'Uttar Pradesh',
+-    'Asia/Kolkata',
+-    'INR',
+-    b'1'
+-);
+-
+-INSERT IGNORE INTO branch (company_id, organisation_id, code, name, region, pincode, state, is_active)
+-SELECT
+-    o.company_id,
+-    o.id,
+-    b.code,
+-    b.name,
+-    b.region,
+-    b.pincode,
+-    b.state,
+-    b'1'
+-FROM organisation o
+-CROSS JOIN (
+-    SELECT 'NOIDA_HQ' AS code, 'Noida Contact Centre & HQ' AS name, 'Delhi NCR' AS region, '201301' AS pincode, 'Uttar Pradesh' AS state
+-    UNION ALL
+-    SELECT 'DELHI_NCR', 'Delhi NCR Regional Office', 'Delhi NCR', '110024', 'Delhi'
+-    UNION ALL
+-    SELECT 'LUCKNOW', 'Lucknow Regional Office', 'Lucknow', '226001', 'Uttar Pradesh'
+-) AS b
+-WHERE o.code = 'SAS';
+-
+-INSERT IGNORE INTO role (company_id, code, name, description, approval_limit_paise)
+-SELECT
+-    o.company_id,
+-    r.code,
+-    r.name,
+-    r.description,
+-    r.approval_limit_paise
+-FROM organisation o
+-CROSS JOIN (
+-    SELECT 'ADMINISTRATOR' AS code, 'Administrator' AS name, 'Manages users, rate cards, limits, and service partner list' AS description, CAST(NULL AS SIGNED) AS approval_limit_paise
+-    UNION ALL
+-    SELECT 'CONTACT_CENTRE_AGENT', 'Contact Centre Agent', 'Registers claims and updates customer details', NULL
+-    UNION ALL
+-    SELECT 'CLAIMS_EXECUTIVE', 'Claims Executive', 'Approves repair estimates up to Rs. 8,000', 800000
+-    UNION ALL
+-    SELECT 'TECHNICAL_OFFICER', 'Technical Officer', 'Approves above-limit estimates, 4th repair claims, above-rate-card labour, and all replacements', NULL
+-    UNION ALL
+-    SELECT 'SERVICE_PARTNER', 'Service Partner', 'Views own assigned claims only; diagnoses, submits estimate, closes job', NULL
+-    UNION ALL
+-    SELECT 'FINANCE', 'Finance', 'Reviews approved amounts and performs financial audits', NULL
+-) AS r
+-WHERE o.code = 'SAS';
+diff --git a/claimflow-backend/src/main/resources/db/migration/V9__add_company_id_to_tables.sql b/claimflow-backend/src/main/resources/db/migration/V9__add_company_id_to_tables.sql
+new file mode 100644
+index 0000000..e5dd161
+--- /dev/null
++++ b/claimflow-backend/src/main/resources/db/migration/V9__add_company_id_to_tables.sql
+@@ -0,0 +1,53 @@
++-- Add company_id to branch table
++ALTER TABLE branch
++ADD COLUMN company_id BIGINT NULL;
++UPDATE branch
++SET company_id = organisation_id;
++ALTER TABLE branch
++MODIFY COLUMN company_id BIGINT NOT NULL,
++ADD INDEX idx_branch_company_id (company_id),
++ADD CONSTRAINT fk_branch_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
++-- Add company_id to app_user table
++ALTER TABLE app_user
++ADD COLUMN company_id BIGINT NULL;
++UPDATE app_user
++SET company_id = organisation_id;
++ALTER TABLE app_user
++MODIFY COLUMN company_id BIGINT NOT NULL,
++ADD INDEX idx_app_user_company_id (company_id),
++ADD CONSTRAINT fk_app_user_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
++-- Add company_id to claim table
++ALTER TABLE claim
++ADD COLUMN company_id BIGINT NULL;
++UPDATE claim
++SET company_id = organisation_id;
++ALTER TABLE claim
++MODIFY COLUMN company_id BIGINT NOT NULL,
++ADD INDEX idx_claim_company_id (company_id),
++ADD CONSTRAINT fk_claim_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
++-- Add company_id to stage_history table
++ALTER TABLE stage_history
++ADD COLUMN company_id BIGINT NULL;
++UPDATE stage_history sh
++JOIN claim c ON sh.claim_id = c.id
++SET sh.company_id = c.organisation_id;
++ALTER TABLE stage_history
++MODIFY COLUMN company_id BIGINT NOT NULL,
++ADD INDEX idx_stage_history_company_id (company_id),
++ADD CONSTRAINT fk_stage_history_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
++-- Add company_id to user_branch table
++ALTER TABLE user_branch
++ADD COLUMN company_id BIGINT NULL;
++
++UPDATE user_branch ub
++JOIN branch b ON ub.branch_id = b.id
++SET ub.company_id = b.organisation_id;
++ALTER TABLE user_branch
++MODIFY COLUMN company_id BIGINT NOT NULL,
++ADD INDEX idx_user_branch_company_id (company_id),
++ADD CONSTRAINT fk_user_branch_company
++FOREIGN KEY (company_id) REFERENCES organisation(id);
+\ No newline at end of file
+diff --git a/claimflow-backend/src/main/resources/db/migration/V9__seed_users.sql b/claimflow-backend/src/main/resources/db/migration/V9__seed_users.sql
+deleted file mode 100644
+index d089892..0000000
+--- a/claimflow-backend/src/main/resources/db/migration/V9__seed_users.sql
++++ /dev/null
+@@ -1,50 +0,0 @@
+--- V9__seed_users.sql (MySQL 8.4)
+--- Idempotent seed users for Suvidha Assure across all 6 BRD roles, plus user_branch mappings.
+--- Passwords are stored as BCrypt hashes (never plaintext).
+-
+-INSERT IGNORE INTO users (company_id, role_id, username, full_name, email, password_hash, is_active)
+-SELECT
+-    o.company_id,
+-    r.id,
+-    u.username,
+-    u.full_name,
+-    u.email,
+-    u.password_hash,
+-    b'1'
+-FROM organisation o
+-JOIN role r ON r.company_id = o.company_id
+-JOIN (
+-    SELECT 'CONTACT_CENTRE_AGENT' AS role_code, 'naveen.dsouza' AS username, 'Naveen DSouza' AS full_name, 'naveen.dsouza@claimflow.local' AS email, '$2a$10$xjVrLmJ5EKq.NGXyLu9cZuPDVfjOgDe3f9pH56RcrY0No/23HmVV2' AS password_hash
+-    UNION ALL
+-    SELECT 'ADMINISTRATOR', 'admin.sas', 'Suvidha Administrator', 'admin.sas@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-    UNION ALL
+-    SELECT 'CONTACT_CENTRE_AGENT', 'agent.noida', 'Noida Contact Agent', 'agent.noida@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-    UNION ALL
+-    SELECT 'CLAIMS_EXECUTIVE', 'claims.exec', 'Claims Executive', 'claims.exec@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-    UNION ALL
+-    SELECT 'TECHNICAL_OFFICER', 'tech.officer', 'Technical Officer', 'tech.officer@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-    UNION ALL
+-    SELECT 'SERVICE_PARTNER', 'partner.noida', 'Noida Service Partner', 'partner.noida@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-    UNION ALL
+-    SELECT 'FINANCE', 'finance.sas', 'Finance Auditor', 'finance.sas@claimflow.local', '$2a$10$vjRWa8oOajzGVuCA.eTJDe8p3RdHGocvgZ37tvRUL60oWkzZDIHom'
+-) AS u ON u.role_code = r.code
+-WHERE o.code = 'SAS';
+-
+-INSERT IGNORE INTO user_branch (company_id, user_id, branch_id, is_primary)
+-SELECT
+-    u.company_id,
+-    u.id,
+-    b.id,
+-    b'1'
+-FROM users u
+-JOIN branch b ON b.company_id = u.company_id AND b.code = 'NOIDA_HQ'
+-WHERE u.company_id = '11111111-1111-1111-1111-111111111111'
+-  AND u.username IN (
+-      'naveen.dsouza',
+-      'admin.sas',
+-      'agent.noida',
+-      'claims.exec',
+-      'tech.officer',
+-      'partner.noida',
+-      'finance.sas'
+-  );
