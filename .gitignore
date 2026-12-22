@@ -4,3 +4,5 @@ claimflow-frontend/dist/
 .env
 .env.*
 !.env.example
+# Private client data
+*.csv
