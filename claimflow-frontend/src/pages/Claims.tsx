@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import "./Claims.css";
 
 type Claim = {
   id: number;
@@ -44,26 +45,34 @@ function Claims() {
   }, [navigate]);
 
   return (
-    <div className="claims-container">
-      <h1>Claims</h1>
-      <p>Welcome to ClaimFlow</p>
-
-      <div className="claims-list">
-        <h3>Claims List</h3>
-        {isLoading && <p role="status">Loading claims…</p>}
-        {error && <p role="alert">{error}</p>}
-        {!isLoading && !error && claims.length === 0 && <p>No claims available.</p>}
-        {!isLoading && !error && claims.length > 0 && (
-          <ul>
-            {claims.map((claim) => (
-              <li key={claim.id}>
-                {claim.claimNumber} — {claim.status}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+    <main className="claims-screen">
+      <section className="claims-panel" aria-labelledby="claims-title">
+        <header className="claims-header">
+          <div className="claims-brand">ClaimFlow</div>
+          <h1 id="claims-title">Claims</h1>
+          <p>View your submitted claims and their current status.</p>
+        </header>
+        <div className="claims-list">
+          <h2>Claims List</h2>
+          {isLoading && <p role="status">Loading claims…</p>}
+          {error && <p className="claims-error" role="alert">{error}</p>}
+          {!isLoading && !error && claims.length === 0 && <p className="claims-empty">No claims available.</p>}
+          {!isLoading && !error && claims.length > 0 && (
+            <ul>
+              {claims.map((claim) => (
+                <li key={claim.id}>
+                  <div>
+                    <span className="claim-label">Claim number</span>
+                    <strong>{claim.claimNumber}</strong>
+                  </div>
+                  <span className="claim-status">{claim.status}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </main>
   );
 }
 
