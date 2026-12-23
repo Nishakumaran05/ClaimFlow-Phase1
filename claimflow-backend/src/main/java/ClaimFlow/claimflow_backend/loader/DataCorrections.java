@@ -12,6 +12,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class DataCorrections {
 
     private static final List<String> EXPECTED_HEADERS = List.of(
@@ -30,6 +33,21 @@ public class DataCorrections {
         "RETAILER"
     );
 
+    public Map<String, String> correctRow(Map<String, String> row) {
+        Map<String, String> correctedRow = new LinkedHashMap<>();
+
+        if (row != null) {
+            row.forEach((key, value) ->
+                correctedRow.put(
+                    key,
+                    value == null ? "" : value.trim()
+                )
+            );
+        }
+
+        return correctedRow;
+    }
+
     public List<Map<String, String>> readCsvFile(Path filePath)
             throws IOException {
 
@@ -39,6 +57,7 @@ public class DataCorrections {
                 filePath, StandardCharsets.UTF_8)) {
 
             List<List<String>> csvRecords = parseCsv(reader);
+
             if (csvRecords.isEmpty()) {
                 throw new IOException("CSV headers do not match expected format.");
             }
@@ -46,10 +65,10 @@ public class DataCorrections {
             List<String> headers = csvRecords.get(0);
 
             List<String> normalizedHeaders = headers.stream()
-                    .map(h -> h.replace("\uFEFF", "")
-                            .trim()
-                            .toUpperCase(Locale.ROOT))
-                    .toList();
+                .map(h -> h.replace("\uFEFF", "")
+                    .trim()
+                    .toUpperCase(Locale.ROOT))
+                .toList();
 
             if (!normalizedHeaders.equals(EXPECTED_HEADERS)) {
                 throw new IOException(
@@ -57,9 +76,10 @@ public class DataCorrections {
                 );
             }
 
-            for (int recordIndex = 1; recordIndex < csvRecords.size(); recordIndex++) {
-                List<String> csvRecord = csvRecords.get(recordIndex);
+            for (int recordIndex = 1;
+                    recordIndex < csvRecords.size(); recordIndex++) {
 
+                List<String> csvRecord = csvRecords.get(recordIndex);
                 int rowNumber = recordIndex + 1;
 
                 if (csvRecord.size() != EXPECTED_HEADERS.size()) {
@@ -72,7 +92,6 @@ public class DataCorrections {
                 Map<String, String> record = new LinkedHashMap<>();
 
                 for (int i = 0; i < EXPECTED_HEADERS.size(); i++) {
-
                     String value = csvRecord.get(i);
 
                     record.put(
@@ -88,10 +107,13 @@ public class DataCorrections {
         return records;
     }
 
-    private List<List<String>> parseCsv(BufferedReader reader) throws IOException {
+    private List<List<String>> parseCsv(BufferedReader reader)
+            throws IOException {
+
         List<List<String>> records = new ArrayList<>();
         List<String> record = new ArrayList<>();
         StringBuilder field = new StringBuilder();
+
         boolean inQuotes = false;
         boolean recordHasContent = false;
         int character;
@@ -103,10 +125,12 @@ public class DataCorrections {
                 if (current == '"') {
                     reader.mark(1);
                     int next = reader.read();
+
                     if (next == '"') {
                         field.append('"');
                     } else {
                         inQuotes = false;
+
                         if (next != -1) {
                             reader.reset();
                         }
@@ -114,27 +138,37 @@ public class DataCorrections {
                 } else {
                     field.append(current);
                 }
+
             } else if (current == '"' && field.length() == 0) {
                 inQuotes = true;
                 recordHasContent = true;
+
             } else if (current == ',') {
                 record.add(field.toString());
                 field.setLength(0);
                 recordHasContent = true;
+
             } else if (current == '\n' || current == '\r') {
+
                 if (current == '\r') {
                     reader.mark(1);
+
                     if (reader.read() != '\n') {
                         reader.reset();
                     }
                 }
-                if (recordHasContent || field.length() > 0 || !record.isEmpty()) {
+
+                if (recordHasContent || field.length() > 0
+                        || !record.isEmpty()) {
+
                     record.add(field.toString());
                     records.add(record);
                 }
+
                 record = new ArrayList<>();
                 field.setLength(0);
                 recordHasContent = false;
+
             } else {
                 field.append(current);
                 recordHasContent = true;
@@ -145,6 +179,7 @@ public class DataCorrections {
             record.add(field.toString());
             records.add(record);
         }
+
         return records;
     }
 }

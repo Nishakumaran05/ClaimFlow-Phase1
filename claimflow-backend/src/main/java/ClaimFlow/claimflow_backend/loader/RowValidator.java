@@ -1,6 +1,4 @@
-
 package ClaimFlow.claimflow_backend.loader;
-
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -12,6 +10,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class RowValidator {
 
     private static final DateTimeFormatter FOUR_DIGIT_YEAR = DateTimeFormatter.ofPattern("dd/MM/uuuu")

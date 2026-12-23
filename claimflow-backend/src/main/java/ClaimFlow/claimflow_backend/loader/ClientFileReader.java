@@ -12,7 +12,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-public class ClientFileReader {
+import org.springframework.stereotype.Component;
+
+@Component
+public class ClientFileReader{
 
     private static final List<String> EXPECTED_HEADERS = List.of(
         "PLAN_NO",
