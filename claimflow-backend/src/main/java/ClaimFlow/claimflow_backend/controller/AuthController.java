@@ -2,11 +2,6 @@ package ClaimFlow.claimflow_backend.controller;
 
 import java.util.List;
 
-import ClaimFlow.claimflow_backend.DTO.loginRequest;
-import ClaimFlow.claimflow_backend.DTO.loginResponse;
-import ClaimFlow.claimflow_backend.ClaimFlowUserPrincipal;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +15,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import ClaimFlow.claimflow_backend.ClaimFlowUserPrincipal;
+import ClaimFlow.claimflow_backend.DTO.loginRequest;
+import ClaimFlow.claimflow_backend.DTO.loginResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -52,17 +53,17 @@ public class AuthController {
         }
 
         List<StoredUser> users = jdbcTemplate.query(
-                "SELECT id, company_id, email, password_hash, is_active " +
-                        "FROM users WHERE LOWER(username) = LOWER(?) " +
-                        "OR LOWER(email) = LOWER(?) LIMIT 1",
-                (rs, rowNumber) -> new StoredUser(
-                        rs.getLong("id"),
-                        rs.getString("company_id"),
-                        rs.getString("email"),
-                        rs.getString("password_hash"),
-                        rs.getBoolean("is_active")),
-                request.getUsername().trim(),
-                request.getUsername().trim());
+        "SELECT id, company_id, email, password_hash, active " +
+                "FROM app_user WHERE LOWER(username) = LOWER(?) " +
+                "OR LOWER(email) = LOWER(?) LIMIT 1",
+        (rs, rowNumber) -> new StoredUser(
+                rs.getLong("id"),
+                rs.getString("company_id"),
+                rs.getString("email"),
+                rs.getString("password_hash"),
+                rs.getBoolean("active")),
+        request.getUsername().trim(),
+        request.getUsername().trim());
 
         if (users.isEmpty()) {
             return invalidCredentials();

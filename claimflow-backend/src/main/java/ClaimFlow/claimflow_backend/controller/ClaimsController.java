@@ -3,12 +3,14 @@ package ClaimFlow.claimflow_backend.controller;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import ClaimFlow.claimflow_backend.ClaimFlowUserPrincipal;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import ClaimFlow.claimflow_backend.ClaimFlowUserPrincipal;
+
 
 @RestController
 @RequestMapping("/api/claims")
@@ -25,16 +27,14 @@ public class ClaimsController {
             @AuthenticationPrincipal ClaimFlowUserPrincipal user) {
 
         return jdbcTemplate.query(
-                "SELECT id, claim_number, current_stage, created_at " +
-                        "FROM claim WHERE company_id = ? " +
-                        "ORDER BY created_at DESC",
-
+                "SELECT id, claim_number, status, submitted_at "
+                + "FROM claim WHERE company_id = ? "
+                + "ORDER BY submitted_at DESC ",
                 (rs, rowNumber) -> new ClaimSummary(
                         rs.getLong("id"),
                         rs.getString("claim_number"),
-                        rs.getString("current_stage"),
-                        rs.getTimestamp("created_at").toLocalDateTime()),
-
+                        rs.getString("status"),
+                        rs.getTimestamp("submitted_at").toLocalDateTime()),
                 user.companyId());
     }
 
