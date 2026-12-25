@@ -1,0 +1,16 @@
+package ClaimFlow.claimflow_backend.stage;
+
+public enum ClaimStage {
+    REGISTERED,
+    PARTNER_ASSIGNED,
+    DIAGNOSED,
+    ESTIMATE_SUBMITTED,
+    APPROVED_FOR_REPAIR,
+    APPROVED_FOR_REPLACEMENT,
+    REJECTED,
+    REPAIRED,
+    VOUCHER_ISSUED,
+    CUSTOMER_CONFIRMED,
+    CLOSED,
+    CANCELLED
+}
