@@ -1,12 +1,22 @@
 
 package ClaimFlow.claimflow_backend.loader;
 
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -15,70 +25,469 @@ public class BackgroundLoader {
     private final ClientFileReader fileReader;
     private final DataCorrections correctionService;
     private final RowValidator rowValidator;
+    private final JdbcTemplate jdbcTemplate;
+
+    private static final String COMPANY_CODE = "SUVIDHA";
+
+    private static final Path REPORT_DIRECTORY =
+            Path.of("loader-reports");
+
+    private static final Path HASH_FILE =
+            REPORT_DIRECTORY.resolve("imported_files.csv");
 
     public BackgroundLoader(
             ClientFileReader fileReader,
             DataCorrections correctionService,
-            RowValidator rowValidator) {
+            RowValidator rowValidator,
+            JdbcTemplate jdbcTemplate) {
 
         this.fileReader = fileReader;
         this.correctionService = correctionService;
         this.rowValidator = rowValidator;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public void run(String... args) throws Exception {
 
-        Path filePath;
+        Path csvPath = args.length > 0
+                ? Path.of(args[0])
+                : Path.of("claimflow_data", "SAS_PLANS_19NOV.csv");
 
-        if (args.length > 0) {
-            filePath = Path.of(args[0]);
-        } else {
-            Path workingDirectory = Path.of("").toAbsolutePath();
-
-            Path directPath = workingDirectory.resolve(
-                    "claimflow_data/SAS_PLANS_19NOV.csv");
-
-            Path parentPath = workingDirectory.resolve(
-                    "../claimflow_data/SAS_PLANS_19NOV.csv").normalize();
-
-            filePath = Files.exists(directPath) ? directPath : parentPath;
+        if (!Files.exists(csvPath)) {
+            throw new IOException(
+                    "CSV file not found: " + csvPath.toAbsolutePath()
+            );
         }
 
-        List<Map<String, String>> records = fileReader.readCsvFile(filePath);
+        Files.createDirectories(REPORT_DIRECTORY);
 
-        List<Map<String, String>> validRecords = new ArrayList<>();
-        List<String> errorReport = new ArrayList<>();
+        String fileHash = calculateSHA256(csvPath);
 
-        int rowNumber = 1;
+        List<String> importedHashes = readImportedHashes();
 
-        for (Map<String, String> originalRow : records) {
+        List<ClientFileReader.CsvRecord> records =
+                fileReader.readCsvFile(csvPath);
 
-            rowNumber++;
+        long companyId = findCompanyId();
 
-            Map<String, String> correctedRow = correctionService.correctRow(originalRow);
+        String timestamp = LocalDateTime.now().toString();
 
-            List<String> errors = rowValidator.validateRow(correctedRow);
+        List<String[]> rowReports = new ArrayList<>();
 
-            if (errors.isEmpty()) {
-                validRecords.add(correctedRow);
-            } else {
-                errorReport.add(
-                        "Row " + rowNumber + " : "
-                                + String.join("; ", errors));
+        Map<String, Integer> planNumberCounts = new HashMap<>();
+
+        for (ClientFileReader.CsvRecord record : records) {
+
+            if (record.readError() != null) {
+                continue;
+            }
+
+            String planNo = record.data().get("PLAN_NO");
+
+            if (planNo != null && !planNo.isBlank()) {
+                planNumberCounts.merge(planNo, 1, Integer::sum);
             }
         }
 
-        System.out.println("========== LOADER SUMMARY ==========");
-        System.out.println("Total Records: " + records.size());
-        System.out.println("Valid Records: " + validRecords.size());
-        System.out.println("Invalid Records: " + errorReport.size());
+        boolean repeatedPlanNumbers = false;
 
-        System.out.println("\n========== ERROR REPORT ==========");
+        for (ClientFileReader.CsvRecord record : records) {
 
-        for (String error : errorReport) {
-            System.out.println(error);
+            if (record.readError() != null) {
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        "",
+                        "LEFT_OUT",
+                        record.readError()
+                });
+
+                continue;
+            }
+
+            String planNo = record.data().get("PLAN_NO");
+
+            if (planNo != null
+                    && planNumberCounts.getOrDefault(planNo, 0) > 1) {
+
+                repeatedPlanNumbers = true;
+
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        planNo,
+                        "REVIEW_REQUIRED",
+                        "Repeated PLAN_NO in source CSV"
+                });
+            }
         }
 
-        System.out.println("\nCSV processing completed!");
+        if (repeatedPlanNumbers) {
+
+            writeRowReport(timestamp, rowReports);
+
+            writeBatchReport(
+                    timestamp,
+                    csvPath.getFileName().toString(),
+                    fileHash,
+                    records.size(),
+                    0,
+                    0,
+                    records.size(),
+                    "REVIEW_REQUIRED"
+            );
+
+            System.out.println(
+                    "Import stopped: repeated PLAN_NO values found."
+            );
+
+            System.out.println(
+                    "Check loader-reports for the row-level report."
+            );
+
+            return;
+        }
+
+        if (importedHashes.contains(fileHash)) {
+
+            for (ClientFileReader.CsvRecord record : records) {
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        record.data().getOrDefault("PLAN_NO", ""),
+                        "LEFT_OUT",
+                        "Identical file hash was already imported"
+                });
+            }
+
+            writeRowReport(timestamp, rowReports);
+
+            writeBatchReport(
+                    timestamp,
+                    csvPath.getFileName().toString(),
+                    fileHash,
+                    records.size(),
+                    0,
+                    0,
+                    records.size(),
+                    "DUPLICATE_FILE"
+            );
+
+            System.out.println("This file was already imported.");
+
+            return;
+        }
+
+        int loadedAsIs = 0;
+        int loadedWithCorrection = 0;
+        int leftOut = 0;
+
+        for (ClientFileReader.CsvRecord record : records) {
+
+            if (record.readError() != null) {
+                leftOut++;
+                continue;
+            }
+
+            DataCorrections.CorrectionResult correction =
+                    correctionService.correctRow(record.data());
+
+            Map<String, String> row = correction.correctedRow();
+
+            List<String> errors = rowValidator.validateRow(row);
+
+            if (!errors.isEmpty()) {
+
+                leftOut++;
+
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        row.getOrDefault("PLAN_NO", ""),
+                        "LEFT_OUT",
+                        String.join("; ", errors)
+                });
+
+                continue;
+            }
+
+            String planNo = row.get("PLAN_NO");
+
+            Integer existingCount = jdbcTemplate.queryForObject(
+                    """
+                    SELECT COUNT(*)
+                    FROM customer_plan
+                    WHERE company_id = ?
+                      AND plan_no = ?
+                    """,
+                    Integer.class,
+                    companyId,
+                    planNo
+            );
+
+            if (existingCount != null && existingCount > 0) {
+
+                leftOut++;
+
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        planNo,
+                        "LEFT_OUT",
+                        "Plan number already exists for this company"
+                });
+
+                continue;
+            }
+
+            insertCustomerPlan(companyId, row);
+
+            if (correction.wasCorrected()) {
+
+                loadedWithCorrection++;
+
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        planNo,
+                        "LOADED_WITH_CORRECTION",
+                        String.join("; ", correction.correctionDetails())
+                });
+
+            } else {
+
+                loadedAsIs++;
+
+                rowReports.add(new String[]{
+                        String.valueOf(record.rowNumber()),
+                        planNo,
+                        "LOADED_AS_IS",
+                        "No correction required"
+                });
+            }
+        }
+
+        writeRowReport(timestamp, rowReports);
+
+        writeBatchReport(
+                timestamp,
+                csvPath.getFileName().toString(),
+                fileHash,
+                records.size(),
+                loadedAsIs,
+                loadedWithCorrection,
+                leftOut,
+                "COMPLETED"
+        );
+
+        if (loadedAsIs + loadedWithCorrection > 0) {
+            appendImportedHash(fileHash);
+        }
+
+        System.out.println("CSV processing completed.");
+        System.out.println("Total records: " + records.size());
+        System.out.println("Loaded as-is: " + loadedAsIs);
+        System.out.println(
+                "Loaded with correction: " + loadedWithCorrection
+        );
+        System.out.println("Left out: " + leftOut);
+    }
+
+    private long findCompanyId() {
+
+        List<Long> companyIds = jdbcTemplate.queryForList(
+                """
+                SELECT id
+                FROM organisation
+                WHERE code = ?
+                """,
+                Long.class,
+                COMPANY_CODE
+        );
+
+        if (companyIds.size() != 1) {
+            throw new IllegalStateException(
+                    "Expected exactly one organisation with code "
+                            + COMPANY_CODE
+            );
+        }
+
+        return companyIds.get(0);
+    }
+
+    private void insertCustomerPlan(
+            long companyId,
+            Map<String, String> row) {
+
+        LocalDate invoiceDate =
+                rowValidator.parseDate(row.get("INVOICE_DT"));
+
+        LocalDate planStart =
+                rowValidator.parseDate(row.get("PLAN_START"));
+
+        LocalDate planEnd =
+                rowValidator.parseDate(row.get("PLAN_END"));
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO customer_plan (
+                    company_id,
+                    plan_no,
+                    customer,
+                    mobile,
+                    pincode,
+                    category,
+                    brand_model,
+                    serial_no,
+                    invoice_dt,
+                    invoice_val,
+                    plan_type,
+                    plan_start,
+                    plan_end,
+                    retailer
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                companyId,
+                row.get("PLAN_NO"),
+                row.get("CUSTOMER"),
+                row.get("MOBILE"),
+                row.get("PINCODE"),
+                row.get("CATEGORY"),
+                row.get("BRAND_MODEL"),
+                row.get("SERIAL_NO"),
+                Date.valueOf(invoiceDate),
+                new BigDecimal(row.get("INVOICE_VAL")),
+                row.get("PLAN_TYPE"),
+                Date.valueOf(planStart),
+                Date.valueOf(planEnd),
+                row.get("RETAILER")
+        );
+    }
+
+    private String calculateSHA256(Path file) throws Exception {
+
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+
+        byte[] fileBytes = Files.readAllBytes(file);
+
+        return HexFormat.of().formatHex(
+                digest.digest(fileBytes)
+        );
+    }
+
+    private List<String> readImportedHashes() throws IOException {
+
+        List<String> hashes = new ArrayList<>();
+
+        if (!Files.exists(HASH_FILE)) {
+            return hashes;
+        }
+
+        for (String line : Files.readAllLines(HASH_FILE)) {
+
+            if (!line.isBlank()) {
+                String[] columns = line.split(",", -1);
+
+                if (columns.length > 0) {
+                    hashes.add(columns[0].trim());
+                }
+            }
+        }
+
+        return hashes;
+    }
+
+    private void appendImportedHash(String hash) throws IOException {
+
+        String line = hash + System.lineSeparator();
+
+        Files.writeString(
+                HASH_FILE,
+                line,
+                StandardCharsets.UTF_8,
+                Files.exists(HASH_FILE)
+                        ? java.nio.file.StandardOpenOption.APPEND
+                        : java.nio.file.StandardOpenOption.CREATE
+        );
+    }
+
+    private void writeRowReport(
+            String timestamp,
+            List<String[]> rows) throws IOException {
+
+        Path report = REPORT_DIRECTORY.resolve(
+                "row_report_" + System.currentTimeMillis() + ".csv"
+        );
+
+        List<String> lines = new ArrayList<>();
+
+        lines.add("timestamp,row_number,plan_no,status,reason");
+
+        for (String[] row : rows) {
+
+            lines.add(
+                    csv(timestamp) + ","
+                            + row[0] + ","
+                            + csv(row[1]) + ","
+                            + csv(row[2]) + ","
+                            + csv(row[3])
+            );
+        }
+
+        Files.write(
+                report,
+                lines,
+                StandardCharsets.UTF_8
+        );
+    }
+
+    private void writeBatchReport(
+            String timestamp,
+            String fileName,
+            String hash,
+            int total,
+            int loadedAsIs,
+            int loadedWithCorrection,
+            int leftOut,
+            String status) throws IOException {
+
+        Path report = REPORT_DIRECTORY.resolve("batch_report.csv");
+
+        List<String> lines = new ArrayList<>();
+
+        if (Files.exists(report)) {
+            lines.addAll(
+                    Files.readAllLines(report, StandardCharsets.UTF_8)
+            );
+        } else {
+            lines.add(
+                    "timestamp,file_name,sha256,total_rows,"
+                            + "loaded_as_is,loaded_with_correction,"
+                            + "left_out,status"
+            );
+        }
+
+        lines.add(
+                csv(timestamp) + ","
+                        + csv(fileName) + ","
+                        + hash + ","
+                        + total + ","
+                        + loadedAsIs + ","
+                        + loadedWithCorrection + ","
+                        + leftOut + ","
+                        + status
+        );
+
+        Files.write(
+                report,
+                lines,
+                StandardCharsets.UTF_8
+        );
+    }
+
+    private String csv(String value) {
+
+        if (value == null) {
+            return "";
+        }
+
+        return "\""
+                + value.replace("\"", "\"\"")
+                + "\"";
     }
 }

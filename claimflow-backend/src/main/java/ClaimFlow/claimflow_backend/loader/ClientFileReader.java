@@ -1,153 +1,200 @@
-
 package ClaimFlow.claimflow_backend.loader;
-
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
 @Component
-public class ClientFileReader{
+public class ClientFileReader {
 
-    private static final List<String> EXPECTED_HEADERS = List.of(
-        "PLAN_NO",
-        "CUSTOMER",
-        "MOBILE",
-        "PINCODE",
-        "CATEGORY",
-        "BRAND_MODEL",
-        "SERIAL_NO",
-        "INVOICE_DT",
-        "INVOICE_VAL",
-        "PLAN_TYPE",
-        "PLAN_START",
-        "PLAN_END",
-        "RETAILER"
+    private static final List<String> EXPECTED_HEADERS = Arrays.asList(
+            "PLAN_NO",
+            "CUSTOMER",
+            "MOBILE",
+            "PINCODE",
+            "CATEGORY",
+            "BRAND_MODEL",
+            "SERIAL_NO",
+            "INVOICE_DT",
+            "INVOICE_VAL",
+            "PLAN_TYPE",
+            "PLAN_START",
+            "PLAN_END",
+            "RETAILER"
     );
 
-    public List<Map<String, String>> readCsvFile(Path filePath)
-            throws IOException {
+    public List<CsvRecord> readCsvFile(Path filePath) throws IOException {
 
-        List<Map<String, String>> records = new ArrayList<>();
+        String content = Files.readString(
+                filePath,
+                StandardCharsets.UTF_8
+        );
 
-        try (BufferedReader reader = Files.newBufferedReader(
-                filePath, StandardCharsets.UTF_8)) {
+        if (!content.isEmpty() && content.charAt(0) == '\uFEFF') {
+            content = content.substring(1);
+        }
 
-            List<List<String>> csvRecords = parseCsv(reader);
-            if (csvRecords.isEmpty()) {
-                throw new IOException("CSV headers do not match expected format.");
+        List<List<String>> parsedRows = parseCsv(content);
+
+        if (parsedRows.isEmpty()) {
+            throw new IOException("CSV file is empty.");
+        }
+
+        List<String> headers = parsedRows.get(0)
+                .stream()
+                .map(value -> value.trim().toUpperCase(Locale.ROOT))
+                .collect(Collectors.toList());
+
+        if (!headers.equals(EXPECTED_HEADERS)) {
+            throw new IOException(
+                    "CSV headers do not match the expected 13 columns. Found: "
+                            + headers
+            );
+        }
+
+        List<CsvRecord> records = new ArrayList<>();
+
+        // CSV line 1 contains the header.
+        for (int i = 1; i < parsedRows.size(); i++) {
+
+            List<String> columns = parsedRows.get(i);
+
+            int csvRowNumber = i + 1;
+
+            if (columns.size() != EXPECTED_HEADERS.size()) {
+
+                records.add(new CsvRecord(
+                        csvRowNumber,
+                        new LinkedHashMap<>(),
+                        "Expected 13 columns but found " + columns.size()
+                ));
+
+                continue;
             }
 
-            List<String> headers = csvRecords.get(0);
+            Map<String, String> row = new LinkedHashMap<>();
 
-            List<String> normalizedHeaders = headers.stream()
-                    .map(h -> h.replace("\uFEFF", "")
-                            .trim()
-                            .toUpperCase(Locale.ROOT))
-                    .toList();
-
-            if (!normalizedHeaders.equals(EXPECTED_HEADERS)) {
-                throw new IOException(
-                    "CSV headers do not match expected format."
+            for (int j = 0; j < EXPECTED_HEADERS.size(); j++) {
+                row.put(
+                        EXPECTED_HEADERS.get(j),
+                        columns.get(j).trim()
                 );
             }
 
-            for (int recordIndex = 1; recordIndex < csvRecords.size(); recordIndex++) {
-                List<String> csvRecord = csvRecords.get(recordIndex);
-
-                int rowNumber = recordIndex + 1;
-
-                if (csvRecord.size() != EXPECTED_HEADERS.size()) {
-                    System.out.println(
-                        "Invalid column count at row: " + rowNumber
-                    );
-                    continue;
-                }
-
-                Map<String, String> record = new LinkedHashMap<>();
-
-                for (int i = 0; i < EXPECTED_HEADERS.size(); i++) {
-
-                    String value = csvRecord.get(i);
-
-                    record.put(
-                        EXPECTED_HEADERS.get(i),
-                        value == null ? "" : value.trim()
-                    );
-                }
-
-                records.add(record);
-            }
+            records.add(new CsvRecord(
+                    csvRowNumber,
+                    row,
+                    null
+            ));
         }
 
         return records;
     }
 
-    private List<List<String>> parseCsv(BufferedReader reader) throws IOException {
-        List<List<String>> records = new ArrayList<>();
-        List<String> record = new ArrayList<>();
+    private List<List<String>> parseCsv(String content)
+            throws IOException {
+
+        List<List<String>> rows = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
         StringBuilder field = new StringBuilder();
-        boolean inQuotes = false;
-        boolean recordHasContent = false;
-        int character;
 
-        while ((character = reader.read()) != -1) {
-            char current = (char) character;
+        boolean insideQuotes = false;
 
-            if (inQuotes) {
-                if (current == '"') {
-                    reader.mark(1);
-                    int next = reader.read();
-                    if (next == '"') {
-                        field.append('"');
-                    } else {
-                        inQuotes = false;
-                        if (next != -1) {
-                            reader.reset();
-                        }
-                    }
+        for (int i = 0; i < content.length(); i++) {
+
+            char current = content.charAt(i);
+
+            if (current == '"') {
+
+                if (insideQuotes
+                        && i + 1 < content.length()
+                        && content.charAt(i + 1) == '"') {
+
+                    field.append('"');
+                    i++;
+
                 } else {
-                    field.append(current);
+                    insideQuotes = !insideQuotes;
                 }
-            } else if (current == '"' && field.length() == 0) {
-                inQuotes = true;
-                recordHasContent = true;
-            } else if (current == ',') {
-                record.add(field.toString());
+
+            } else if (current == ',' && !insideQuotes) {
+
+                currentRow.add(field.toString());
                 field.setLength(0);
-                recordHasContent = true;
-            } else if (current == '\n' || current == '\r') {
-                if (current == '\r') {
-                    reader.mark(1);
-                    if (reader.read() != '\n') {
-                        reader.reset();
-                    }
-                }
-                if (recordHasContent || field.length() > 0 || !record.isEmpty()) {
-                    record.add(field.toString());
-                    records.add(record);
-                }
-                record = new ArrayList<>();
+
+            } else if ((current == '\n' || current == '\r')
+                    && !insideQuotes) {
+
+                currentRow.add(field.toString());
                 field.setLength(0);
-                recordHasContent = false;
+
+                if (currentRow.stream().anyMatch(
+                        value -> !value.isEmpty())) {
+                    rows.add(currentRow);
+                }
+
+                currentRow = new ArrayList<>();
+
+                if (current == '\r'
+                        && i + 1 < content.length()
+                        && content.charAt(i + 1) == '\n') {
+                    i++;
+                }
+
             } else {
                 field.append(current);
-                recordHasContent = true;
             }
         }
 
-        if (recordHasContent || field.length() > 0 || !record.isEmpty()) {
-            record.add(field.toString());
-            records.add(record);
+        if (insideQuotes) {
+            throw new IOException(
+                    "CSV contains an unclosed quoted field."
+            );
         }
-        return records;
+
+        if (field.length() > 0 || !currentRow.isEmpty()) {
+
+            currentRow.add(field.toString());
+
+            if (currentRow.stream().anyMatch(
+                    value -> !value.isEmpty())) {
+                rows.add(currentRow);
+            }
+        }
+
+        return rows;
+    }
+
+    public static final class CsvRecord {
+        private final int rowNumber;
+        private final Map<String, String> data;
+        private final String readError;
+
+        public CsvRecord(int rowNumber, Map<String, String> data, String readError) {
+            this.rowNumber = rowNumber;
+            this.data = data;
+            this.readError = readError;
+        }
+
+        public int rowNumber() {
+            return rowNumber;
+        }
+
+        public Map<String, String> data() {
+            return data;
+        }
+
+        public String readError() {
+            return readError;
+        }
     }
 }
