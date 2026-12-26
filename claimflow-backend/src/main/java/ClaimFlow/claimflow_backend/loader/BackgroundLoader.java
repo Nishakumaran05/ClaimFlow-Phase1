@@ -51,6 +51,16 @@ public class BackgroundLoader {
     public record ImportSummary(String fileName, int total, int loaded,
             int corrected, int skipped, String status) {}
 
+    public long countPlans(String companyCode) {
+        Long count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM plan p
+                JOIN organisation o ON o.company_id = p.company_id
+                WHERE o.code = ?
+                """, Long.class, companyCode);
+        return count == null ? 0L : count;
+    }
+
     // Read the live import history without importing the file again.
     public Optional<ImportSummary> latestCompletedImport(String companyCode) {
         List<ImportSummary> batches = jdbcTemplate.query("""

@@ -27,6 +27,11 @@ public class LoaderStartupReport {
     @EventListener(ApplicationReadyEvent.class)
     public void report() {
         try {
+            log.info("Total plans in database for company {}: {}", companyCode, loader.countPlans(companyCode));
+        } catch (DataAccessException ex) {
+            log.warn("Could not count plans for company {}.", companyCode);
+        }
+        try {
             loader.latestCompletedImport(companyCode).ifPresentOrElse(batch -> {
                 log.info("CSV import summary for {}", batch.fileName());
                 log.info("Total records: {}", batch.total());
