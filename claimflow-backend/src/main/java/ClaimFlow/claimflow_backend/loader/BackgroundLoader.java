@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -45,6 +46,25 @@ public class BackgroundLoader {
         this.correctionService = correctionService;
         this.rowValidator = rowValidator;
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public record ImportSummary(String fileName, int total, int loaded,
+            int corrected, int skipped, String status) {}
+
+    // Read the live import history without importing the file again.
+    public Optional<ImportSummary> latestCompletedImport(String companyCode) {
+        List<ImportSummary> batches = jdbcTemplate.query("""
+                SELECT b.file_name, b.total_rows, b.loaded_as_is_count,
+                       b.loaded_with_correction_count, b.skipped_count, b.status
+                FROM plan_import_batch b
+                JOIN organisation o ON o.company_id = b.company_id
+                WHERE o.code = ? AND b.status = 'COMPLETED'
+                ORDER BY b.id DESC LIMIT 1
+                """, (rs, rowNum) -> new ImportSummary(
+                        rs.getString("file_name"), rs.getInt("total_rows"),
+                        rs.getInt("loaded_as_is_count"), rs.getInt("loaded_with_correction_count"),
+                        rs.getInt("skipped_count"), rs.getString("status")), companyCode);
+        return batches.stream().findFirst();
     }
 
     public void run(String... args) throws Exception {
