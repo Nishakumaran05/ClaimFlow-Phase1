@@ -2,10 +2,13 @@ package ClaimFlow.claimflow_backend.claims;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
@@ -65,8 +68,18 @@ class ClaimNumberMySqlIT {
         Clock validationClock() {
             return Clock.fixed(Instant.parse("2026-12-25T12:00:00Z"), ZoneOffset.UTC);
         }
+        @Bean
+        @Primary
+        ClaimStageWorkflow exampleStageWorkflow() {
+            return new ClaimStageWorkflow(new ApprovedClaimDocumentGate(new ClaimDocumentChecklist(
+                    Map.of(ClaimDocumentChecklist.ClaimType.EW, Set.of(
+                            ClaimDocumentChecklist.DocumentKind.PURCHASE_INVOICE,
+                            ClaimDocumentChecklist.DocumentKind.FAULT_PHOTO)))));
+        }
     }
 
+    @Autowired ClaimStageService stageService;
+    @Autowired ClaimDocumentRecordService documentRecords;
     @Autowired ClaimRegistrationService service;
     @Autowired JdbcTemplate jdbc;
 
@@ -87,6 +100,11 @@ class ClaimNumberMySqlIT {
                 VALUES (1, 12, 12, 'Test branch', 'CHN')
                 """);
 
+        jdbc.update("""
+                INSERT INTO customer_plan (id, company_id, plan_no, plan_type, category, invoice_dt, plan_end)
+                VALUES (10, 12, 'TEST-10', 'EXTENDED_WARRANTY', 'FRIDGE', '2024-01-01', '2027-12-31')
+                """);
+
         int count = 20;
         ExecutorService pool = Executors.newFixedThreadPool(count);
         CountDownLatch ready = new CountDownLatch(count);
@@ -97,7 +115,7 @@ class ClaimNumberMySqlIT {
                 futures.add(pool.submit(() -> {
                     ready.countDown();
                     if (!start.await(30, TimeUnit.SECONDS)) throw new TimeoutException("start");
-                    return service.register(12, 1, 100);
+                    return service.register(12, 1, 100, 10, LocalDate.of(2026, 6, 1));
                 }));
             }
             assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
@@ -108,10 +126,36 @@ class ClaimNumberMySqlIT {
                     .mapToObj(n -> String.format(Locale.ROOT, "12-CHN-2026-%06d", n)).toList();
             assertThat(numbers).containsExactlyInAnyOrderElementsOf(expected);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM claim", Integer.class)).isEqualTo(count);
+            verifyStageHistoryAndDocuments();
         } finally {
             start.countDown();
             pool.shutdownNow();
             pool.awaitTermination(30, TimeUnit.SECONDS);
         }
     }
-}
+
+    private void verifyStageHistoryAndDocuments() {
+        Long claimId = jdbc.queryForObject("SELECT MIN(id) FROM claim", Long.class);
+        jdbc.update("UPDATE customer_plan SET plan_type = 'EW' WHERE id = 10");
+        stageService.changeStage(12, claimId, 100, ClaimStageWorkflow.Stage.PARTNER_ASSIGNED, null);
+        stageService.changeStage(12, claimId, 100, ClaimStageWorkflow.Stage.DIAGNOSED, null);
+        stageService.changeStage(12, claimId, 100, ClaimStageWorkflow.Stage.ESTIMATE_SUBMITTED, null);
+        stageService.changeStage(12, claimId, 100, ClaimStageWorkflow.Stage.APPROVED_REPAIR, null);
+
+        assertThatThrownBy(() -> stageService.changeStage(12, claimId, 100,
+                ClaimStageWorkflow.Stage.REPAIRED, null)).hasMessageContaining("missing");
+        assertThat(jdbc.queryForObject("SELECT status FROM claim WHERE id = ?", String.class, claimId))
+                .isEqualTo("APPROVED_REPAIR");
+
+        for (String kind : Set.of("PURCHASE_INVOICE", "FAULT_PHOTO")) {
+            documentRecords.record(12, claimId, ClaimDocumentChecklist.DocumentKind.valueOf(kind), "test-" + kind);
+        }
+        stageService.changeStage(12, claimId, 100, ClaimStageWorkflow.Stage.REPAIRED, null);
+        assertThat(jdbc.queryForObject("SELECT status FROM claim WHERE id = ?", String.class, claimId))
+                .isEqualTo("REPAIRED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_history WHERE claim_id = ?",
+                Integer.class, claimId)).isEqualTo(5);
+    }}
+
+
+

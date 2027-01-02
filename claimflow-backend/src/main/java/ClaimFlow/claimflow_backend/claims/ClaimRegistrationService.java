@@ -1,6 +1,8 @@
 package ClaimFlow.claimflow_backend.claims;
 
 import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.Locale;
@@ -19,7 +21,21 @@ public class ClaimRegistrationService {
     }
 
     @Transactional
-    public String register(long companyId, long branchId, long submittedBy) {
+    public String register(long companyId, long branchId, long submittedBy,
+                           long planId, LocalDate faultDate) {
+        List<Plan> plans = jdbc.query("""
+                SELECT id, plan_type, category, invoice_dt, manufacturer_warranty_months, plan_end
+                FROM customer_plan WHERE id = ? AND company_id = ?
+                """, (rs, row) -> new Plan(rs.getString("plan_type"), rs.getString("category"),
+                rs.getObject("invoice_dt", LocalDate.class),
+                rs.getObject("manufacturer_warranty_months", Integer.class),
+                rs.getObject("plan_end", LocalDate.class)), planId, companyId);
+        if (plans.size() != 1) {
+            throw new IllegalArgumentException("Plan not found");
+        }
+        Plan plan = plans.getFirst();
+        ClaimCover.requireInForce(plan.type(), plan.category(), plan.invoice(),
+                plan.manufacturerMonths(), plan.end(), faultDate);
         Branch branch = jdbc.queryForObject("""
                 SELECT organisation_id, code FROM branch
                 WHERE id = ? AND company_id = ?
@@ -45,11 +61,14 @@ public class ClaimRegistrationService {
                 """, next, branchId, year);
         String number = String.format(Locale.ROOT, "%d-%s-%04d-%06d", branch.organisationId(), branch.code(), year, next);
         jdbc.update("""
-                INSERT INTO claim (claim_number, organisation_id, company_id, branch_id, submitted_by)
-                VALUES (?, ?, ?, ?, ?)
-                """, number, branch.organisationId(), companyId, branchId, submittedBy);
+                INSERT INTO claim (claim_number, organisation_id, company_id, branch_id, submitted_by, customer_plan_id, fault_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, number, branch.organisationId(), companyId, branchId, submittedBy, planId, faultDate);
         return number;
     }
 
+    private record Plan(String type, String category, LocalDate invoice, Integer manufacturerMonths, LocalDate end) {}
+
     private record Branch(long organisationId, String code) {}
 }
+

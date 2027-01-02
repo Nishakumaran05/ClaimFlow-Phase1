@@ -41,3 +41,6 @@
   .claims-header h1 { font-size: 25px; }
   .claims-list li { flex-wrap: wrap; }
 }
+
+.claim-progress { display: grid; gap: 3px; }
+.claim-progress-state { color: #a8c4ce; font-size: 12px; }

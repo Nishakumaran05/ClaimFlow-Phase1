@@ -2,6 +2,7 @@ package ClaimFlow.claimflow_backend.claims;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,10 +45,34 @@ class ClaimRegistrationServiceTest {
     @BeforeEach
     void prepareBranches() {
         jdbc.update("DELETE FROM claim");
+        jdbc.update("DELETE FROM customer_plan");
+        jdbc.update("""
+                INSERT INTO customer_plan (id, company_id, plan_type, category, invoice_dt, plan_end)
+                VALUES (10, 12, 'EXTENDED_WARRANTY', 'FRIDGE', DATE '2024-01-01', DATE '2027-12-31')
+                """);
         jdbc.update("DELETE FROM claim_number_counter");
         jdbc.update("DELETE FROM branch");
         jdbc.update("INSERT INTO branch (id, organisation_id, company_id, code) VALUES (1, 12, 12, 'CHN')");
         jdbc.update("INSERT INTO branch (id, organisation_id, company_id, code) VALUES (2, 12, 12, 'BLR')");
+    }
+
+    @Test
+    void registersWhenCoverIsInForceOnFaultDate() {
+        assertThat(service.register(12, 1, 100, 10, LocalDate.of(2025, 1, 1)))
+                .isEqualTo("12-CHN-2026-000001");
+        assertThat(jdbc.queryForObject("SELECT fault_date FROM claim", LocalDate.class))
+                .isEqualTo(LocalDate.of(2025, 1, 1));
+    }
+
+    @Test
+    void refusesWhenCoverIsNotInForceOnFaultDate() {
+        assertThatThrownBy(() -> service.register(12, 1, 100, 10, LocalDate.of(2024, 6, 1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Plan was not in force on the date of fault");
+        assertThatThrownBy(() -> service.register(12, 1, 100, 10, LocalDate.of(2028, 1, 1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM claim", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM claim_number_counter", Integer.class)).isZero();
     }
 
     @Test
@@ -62,7 +87,7 @@ class ClaimRegistrationServiceTest {
                 futures.add(pool.submit(() -> {
                     ready.countDown();
                     if (!start.await(30, TimeUnit.SECONDS)) throw new TimeoutException("start");
-                    return service.register(12, 1, 100);
+                    return service.register(12, 1, 100, 10, LocalDate.of(2026, 6, 1));
                 }));
             }
             assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
@@ -83,11 +108,12 @@ class ClaimRegistrationServiceTest {
     @Test
     void rollbackDoesNotConsumeNumberAndBranchesAreIndependent() {
         assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
-            service.register(12, 1, 100);
+            service.register(12, 1, 100, 10, LocalDate.of(2026, 6, 1));
             throw new IllegalStateException("rollback");
         })).isInstanceOf(IllegalStateException.class);
-        assertThat(service.register(12, 1, 100)).isEqualTo("12-CHN-2026-000001");
-        assertThat(service.register(12, 2, 100)).isEqualTo("12-BLR-2026-000001");
-        assertThat(service.register(12, 1, 100)).isEqualTo("12-CHN-2026-000002");
+        assertThat(service.register(12, 1, 100, 10, LocalDate.of(2026, 6, 1))).isEqualTo("12-CHN-2026-000001");
+        assertThat(service.register(12, 2, 100, 10, LocalDate.of(2026, 6, 1))).isEqualTo("12-BLR-2026-000001");
+        assertThat(service.register(12, 1, 100, 10, LocalDate.of(2026, 6, 1))).isEqualTo("12-CHN-2026-000002");
     }
 }
+

@@ -7,6 +7,11 @@ type Claim = {
   claimNumber: string;
   status: string;
   submittedAt: string;
+  documentProgress?: {
+    state: "PENDING_CONFIRMATION" | "MISSING_DOCUMENTS" | "COMPLETE";
+    recordedCount: number;
+    missing: string[];
+  };
 };
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
@@ -65,6 +70,25 @@ function Claims() {
                     <span className="claim-label">Claim number</span>
                     <strong>{claim.claimNumber}</strong>
                   </div>
+                  <div className="claim-progress">
+                    <span className="claim-label">Documents</span>
+                    {claim.documentProgress ? (
+                      <>
+                        <strong>{claim.documentProgress.recordedCount} recorded</strong>
+                        <span className="claim-progress-state">
+                          {claim.documentProgress.state === "COMPLETE" ? "Checklist complete"
+                            : claim.documentProgress.state === "MISSING_DOCUMENTS" ? "Documents missing"
+                            : "Checklist pending confirmation"}
+                        </span>
+                        {claim.documentProgress.missing.length > 0 && (
+                          <span className="claim-progress-state">
+                            Missing: {claim.documentProgress.missing.map((kind) =>
+                              kind.toLowerCase().replaceAll("_", " ")).join(", ")}
+                          </span>
+                        )}
+                      </>
+                    ) : <span className="claim-progress-state">Status unavailable</span>}
+                  </div>
                   <span className="claim-status">{claim.status}</span>
                 </li>
               ))}
@@ -77,3 +101,4 @@ function Claims() {
 }
 
 export default Claims;
+
