@@ -2,6 +2,7 @@ package ClaimFlow.claimflow_backend.stage;
 
 public enum ClaimStage {
     REGISTERED,
+    HELD_FOR_REVIEW,
     PARTNER_ASSIGNED,
     DIAGNOSED,
     ESTIMATE_SUBMITTED,

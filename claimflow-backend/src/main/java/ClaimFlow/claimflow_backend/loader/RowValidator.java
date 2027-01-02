@@ -78,8 +78,9 @@ public class RowValidator {
             if (invoiceValue.compareTo(BigDecimal.ZERO) < 0) {
                 errors.add("Invoice value cannot be negative");
             }
+            invoiceValue.movePointRight(2).longValueExact();
 
-        } catch (NumberFormatException exception) {
+        } catch (NumberFormatException | ArithmeticException exception) {
             errors.add("Invalid invoice value");
         }
 

@@ -100,7 +100,7 @@ public class ClientFileReader {
         return records;
     }
 
-    private List<List<String>> parseCsv(String content)
+    static List<List<String>> parseCsv(String content)
             throws IOException {
 
         List<List<String>> rows = new ArrayList<>();

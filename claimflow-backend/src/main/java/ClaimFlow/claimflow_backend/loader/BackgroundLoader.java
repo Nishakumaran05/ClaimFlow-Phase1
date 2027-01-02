@@ -1,6 +1,7 @@
 
 package ClaimFlow.claimflow_backend.loader;
 
+import ClaimFlow.claimflow_backend.claims.PlanTypes;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -27,8 +29,9 @@ public class BackgroundLoader {
     private final DataCorrections correctionService;
     private final RowValidator rowValidator;
     private final JdbcTemplate jdbcTemplate;
+    private final PlanSaleDateImporter saleDateImporter;
 
-    private static final String COMPANY_CODE = "SUVIDHA";
+    private final String companyCode;
 
     private static final Path REPORT_DIRECTORY =
             Path.of("loader-reports");
@@ -40,12 +43,15 @@ public class BackgroundLoader {
             ClientFileReader fileReader,
             DataCorrections correctionService,
             RowValidator rowValidator,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate, PlanSaleDateImporter saleDateImporter,
+            @Value("${claimflow.loader.company-code:SAS}") String companyCode) {
 
         this.fileReader = fileReader;
         this.correctionService = correctionService;
         this.rowValidator = rowValidator;
         this.jdbcTemplate = jdbcTemplate;
+        this.saleDateImporter = saleDateImporter;
+        this.companyCode = companyCode;
     }
 
     public record ImportSummary(String fileName, int total, int loaded,
@@ -89,6 +95,17 @@ public class BackgroundLoader {
             );
         }
 
+        try (var reader = Files.newBufferedReader(csvPath, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header != null && header.replace("\uFEFF", "").trim().equalsIgnoreCase("PLAN_NO,INVOICE_DT,PLAN_SALE_DATE")) {
+                String companyId = findCompanyId();
+                var result = saleDateImporter.importFile(companyId, csvPath);
+                System.out.println("Sale dates updated: " + result.updated());
+                result.reviewRequired().forEach(System.out::println);
+                return;
+            }
+        }
+
         Files.createDirectories(REPORT_DIRECTORY);
 
         String fileHash = calculateSHA256(csvPath);
@@ -98,7 +115,7 @@ public class BackgroundLoader {
         List<ClientFileReader.CsvRecord> records =
                 fileReader.readCsvFile(csvPath);
 
-        long companyId = findCompanyId();
+        String companyId = findCompanyId();
 
         String timestamp = LocalDateTime.now().toString();
 
@@ -242,7 +259,7 @@ public class BackgroundLoader {
             Integer existingCount = jdbcTemplate.queryForObject(
                     """
                     SELECT COUNT(*)
-                    FROM customer_plan
+                    FROM plan
                     WHERE company_id = ?
                       AND plan_no = ?
                     """,
@@ -265,7 +282,7 @@ public class BackgroundLoader {
                 continue;
             }
 
-            insertCustomerPlan(companyId, row);
+            insertPlan(companyId, row);
 
             if (correction.wasCorrected()) {
 
@@ -317,78 +334,27 @@ public class BackgroundLoader {
         System.out.println("Left out: " + leftOut);
     }
 
-    private long findCompanyId() {
-
-        List<Long> companyIds = jdbcTemplate.queryForList(
-                """
-                SELECT id
-                FROM organisation
-                WHERE code = ?
-                """,
-                Long.class,
-                COMPANY_CODE
-        );
-
-        if (companyIds.size() != 1) {
-            throw new IllegalStateException(
-                    "Expected exactly one organisation with code "
-                            + COMPANY_CODE
-            );
-        }
-
-        return companyIds.get(0);
+    private String findCompanyId() {
+        List<String> ids = jdbcTemplate.queryForList(
+                "SELECT company_id FROM organisation WHERE code = ?", String.class, companyCode);
+        if (ids.size() != 1) throw new IllegalStateException("Expected one organisation for " + companyCode);
+        return ids.getFirst();
     }
 
-    private void insertCustomerPlan(
-            long companyId,
-            Map<String, String> row) {
-
-        LocalDate invoiceDate =
-                rowValidator.parseDate(row.get("INVOICE_DT"));
-
-        LocalDate planStart =
-                rowValidator.parseDate(row.get("PLAN_START"));
-
-        LocalDate planEnd =
-                rowValidator.parseDate(row.get("PLAN_END"));
-
-        jdbcTemplate.update(
-                """
-                INSERT INTO customer_plan (
-                    company_id,
-                    plan_no,
-                    customer,
-                    mobile,
-                    pincode,
-                    category,
-                    brand_model,
-                    serial_no,
-                    invoice_dt,
-                    invoice_val,
-                    plan_type,
-                    plan_start,
-                    plan_end,
-                    retailer
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                companyId,
-                row.get("PLAN_NO"),
-                row.get("CUSTOMER"),
-                row.get("MOBILE"),
-                row.get("PINCODE"),
-                row.get("CATEGORY"),
-                row.get("BRAND_MODEL"),
-                row.get("SERIAL_NO"),
-                Date.valueOf(invoiceDate),
-                new BigDecimal(row.get("INVOICE_VAL")),
-                row.get("PLAN_TYPE"),
-                Date.valueOf(planStart),
-                Date.valueOf(planEnd),
-                row.get("RETAILER")
-        );
+    private void insertPlan(String companyId, Map<String, String> row) {
+        LocalDate invoice = rowValidator.parseDate(row.get("INVOICE_DT"));
+        LocalDate start = rowValidator.parseDate(row.get("PLAN_START"));
+        LocalDate end = rowValidator.parseDate(row.get("PLAN_END"));
+        long valuePaise = new BigDecimal(row.get("INVOICE_VAL")).movePointRight(2).longValueExact();
+        jdbcTemplate.update("""
+                INSERT INTO plan (company_id, plan_no, customer_name, mobile, pincode, category, brand_model,
+                  serial_no, invoice_date, invoice_value_paise, plan_type, raw_plan_type, raw_plan_start,
+                  raw_plan_end, coverage_start_date, coverage_end_date, retailer_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, companyId, row.get("PLAN_NO"), row.get("CUSTOMER"), row.get("MOBILE"), row.get("PINCODE"),
+                row.get("CATEGORY"), row.get("BRAND_MODEL"), row.get("SERIAL_NO"), invoice, valuePaise,
+                PlanTypes.normalize(row.get("PLAN_TYPE")), row.get("PLAN_TYPE"), start, end, start, end, row.get("RETAILER"));
     }
-
     private String calculateSHA256(Path file) throws Exception {
 
         MessageDigest digest = MessageDigest.getInstance("SHA-256");

@@ -131,7 +131,7 @@ CREATE TABLE plan_import_row_report (
     id                   BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
     company_id           CHAR(36)    NOT NULL,
     batch_id             BIGINT      NOT NULL,
-    row_number           INT         NOT NULL,
+    csv_row_number       INT         NOT NULL,
     plan_no              VARCHAR(64),
     outcome              VARCHAR(40) NOT NULL,
     reason_or_correction TEXT,
@@ -139,5 +139,5 @@ CREATE TABLE plan_import_row_report (
 
     CONSTRAINT fk_import_row_company_id FOREIGN KEY (company_id) REFERENCES organisation (company_id),
     CONSTRAINT fk_import_row_batch FOREIGN KEY (company_id, batch_id) REFERENCES plan_import_batch (company_id, id),
-    INDEX idx_import_row_batch (company_id, batch_id, row_number)
+    INDEX idx_import_row_batch (company_id, batch_id, csv_row_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
